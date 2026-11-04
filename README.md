@@ -151,6 +151,7 @@ The CLI refuses to run a real LLM's code without Docker unless `--allow-unsafe-l
 | `sicas/evolve.py`, `experiment.py`, `stats.py` | the loop; methods x seeds; mean +/- std, bootstrap CIs |
 | `sicas/llm.py` | Anthropic / Gemini / Ollama (OpenAI-compatible) / mock clients + cost meter |
 | `sicas/mock.py`, `toy_tasks.py` | offline simulation + 28-task toy benchmark |
+| `scripts/make_paper_figures.py` | experiment folder -> 4 two-column-width figures (pass@1 with CI, cost per solve, gate funnel, per-seed) + `results_table.md`; needs matplotlib |
 | `scripts/convert_evalplus.py`, `scripts/make_subset.py` | HumanEval+/MBPP+ -> JSONL; validated split subset |
 | `sicas/convert.py` | code files (12 languages) -> tasks JSONL; tests from doctests, asserts, or in-code examples; behind `python -m sicas convert` |
 | `sicas/web.py` | upload page + background job runner behind `python -m sicas serve` (stdlib only) |
