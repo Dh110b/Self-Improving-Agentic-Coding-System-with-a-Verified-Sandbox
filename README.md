@@ -54,7 +54,7 @@ The 60-task subset `data/he_subset.jsonl` is included in the repo; the large `da
 | Code-to-tasks converter | `python -m sicas convert` or the upload page's code tab - Python, C, C++, Java, C#, JS, TS, Go, Rust, Kotlin, Swift, PHP files -> tasks JSONL |
 | Real model | Ollama + `qwen2.5-coder:1.5b` (local, via Ollama), smoke-tested on toy and HumanEval+ tasks |
 | HumanEval+ subset (60 tasks, validated) | `data/he_subset.jsonl` (20 train / 15 val / 15 test / 10 regression) |
-| Pilot real-model run | `runs/he_real` (4 methods x 3 seeds, 15 test tasks per seed): fixed, reflexion and gated all 0.511 verified pass@1, ungated 0.467; CIs overlap, so no method is separable yet. Gated accepted 0 changes: the reflector returned no candidate in 14 of 15 generations (cause under investigation, see Troubleshooting) |
+| Real-model run | `runs/he_real` (4 methods x 3 seeds, 15 test tasks per seed): fixed, ungated and gated 0.400 verified pass@1, Reflexion 0.422; CIs overlap, so no method is separable. The reflector returned no usable diff in 105 of 105 attempts (operations written as text, not typed objects), so no candidate reached the gate and the scaffold never changed; the G1-off ablation (`runs/ablate_no_val`) scored 0.444 and was equally empty |
 | Final real-model results | in progress; paper tables stay marked pending until filled with real numbers |
 
 ## Quick start

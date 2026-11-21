@@ -10,7 +10,12 @@ four single-column figures (3.4 in wide, 300 dpi, fits a two-column paper) plus 
   fig_funnel.png  candidate changes proposed vs accepted per method (what the gate did)
   fig_seed.png    per-seed verified pass@1 (shows seed-to-seed spread)
 
-Requires matplotlib (pip install matplotlib). Numbers come only from the result files; nothing is invented.
+Optional: --log <experiment console log> counts the reflector replies the harness dropped as unusable
+("reflector: candidate N dropped, ..." lines; they are not stored in result.json) so the funnel figure can
+show replies -> valid diffs -> accepted. Without --log the funnel shows proposed vs accepted only.
+
+Requires matplotlib (pip install matplotlib). Mean, std, CI and cost come from <runs>/summary.json when present (so figures match the paper tables).
+Numbers come only from the result files; nothing is invented.
 """
 from __future__ import annotations
 
@@ -42,7 +47,25 @@ def boot_ci(xs: list[float], n: int = 2000, seed: int = 0) -> tuple[float, float
     return means[int(0.025 * n)], means[int(0.975 * n) - 1]
 
 
-def stats(data: dict[str, list[dict]]) -> dict[str, dict]:
+def count_dropped(log: Path) -> dict[str, int]:
+    """Reflector candidates dropped before gating, per method, from a console log of `sicas experiment`.
+
+    The harness prints dropped candidates *before* the "[method seed=N]" summary line of the run they belong to.
+    """
+    import re
+    drops: dict[str, int] = {}
+    pending = 0
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("reflector:") and " dropped" in line:
+            pending += 1
+        m = re.match(r"\[(\w+)\s+seed=\d+\]", line)
+        if m:
+            drops[m.group(1)] = drops.get(m.group(1), 0) + pending
+            pending = 0
+    return drops
+
+
+def stats(data: dict[str, list[dict]], dropped: dict[str, int] | None = None, summ: dict | None = None) -> dict[str, dict]:
     res = {}
     for m, rs in data.items():
         p = [r["final"]["test"]["verified"] for r in rs]
@@ -56,9 +79,16 @@ def stats(data: dict[str, list[dict]]) -> dict[str, dict]:
             "cost_per_solve": [u / s for u, s in zip(usd, solved) if s],
             "proposed": sum(r["evolution"]["proposed"] for r in rs),
             "accepted": sum(r["evolution"]["accepted"] for r in rs),
+            "dropped": (dropped or {}).get(m),
+            "summary": (summ or {}).get(m),
             "n_seeds": len(rs),
             "n_test": rs[0]["final"]["test"]["n"],
         }
+        sm = (summ or {}).get(m)
+        if sm:  # use the experiment summary (sample std, bootstrap over task x seed, evolution cost included)
+            res[m]["mean"], res[m]["std"] = sm["test_pass"]
+            res[m]["ci"] = tuple(sm["test_ci95"])
+            res[m]["cost_per_solve"] = [sm["cost_per_solved_usd"][0]]
     return res
 
 
@@ -109,12 +139,26 @@ def figures(s: dict[str, dict], out: Path) -> None:
     save(fig, "fig_cost.png")
 
     fig, ax = plt.subplots(figsize=(3.4, 2.5))
-    w = 0.38
-    ax.bar([i - w / 2 for i in x], [s[m]["proposed"] for m in ms], w, label="Proposed", color="#9ca3af")
-    ax.bar([i + w / 2 for i in x], [s[m]["accepted"] for m in ms], w, label="Accepted", color="#2563eb")
-    ax.set_xticks(list(x), names, rotation=20)
-    ax.set_ylabel("Candidate changes (all seeds)")
-    ax.legend(frameon=False)
+    evo = [m for m in ms if m != "fixed"]  # the fixed baseline never calls the reflector
+    ex = range(len(evo))
+    if all(s[m]["dropped"] is not None for m in evo):
+        w = 0.27
+        replies = [s[m]["proposed"] + s[m]["dropped"] for m in evo]
+        ax.bar([i - w for i in ex], replies, w, label="Reflector replies", color="#9ca3af")
+        ax.bar(list(ex), [s[m]["proposed"] for m in evo], w, label="Valid diffs", color="#d97706")
+        ax.bar([i + w for i in ex], [s[m]["accepted"] for m in evo], w, label="Accepted", color="#2563eb")
+        ax.set_ylabel("Candidate changes (all seeds)")
+        for k, series in enumerate([replies, [s[m]["proposed"] for m in evo], [s[m]["accepted"] for m in evo]]):
+            for i, v in enumerate(series):
+                ax.text(i + (k - 1) * w, v + 0.4, str(v), ha="center", va="bottom", fontsize=6)
+        ax.set_ylim(0, max(replies + [1]) * 1.45)
+    else:
+        w = 0.38
+        ax.bar([i - w / 2 for i in ex], [s[m]["proposed"] for m in evo], w, label="Proposed", color="#9ca3af")
+        ax.bar([i + w / 2 for i in ex], [s[m]["accepted"] for m in evo], w, label="Accepted", color="#2563eb")
+        ax.set_ylabel("Candidate changes (all seeds)")
+    ax.set_xticks(list(ex), [LABEL[m] for m in evo], rotation=20)
+    ax.legend(frameon=False, fontsize=6, loc="upper left")
     save(fig, "fig_funnel.png")
 
     fig, ax = plt.subplots(figsize=(3.4, 2.5))
@@ -131,11 +175,14 @@ def figures(s: dict[str, dict], out: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--runs", default="runs/he_real", help="experiment folder (contains <method>/seed*/result.json)")
+    ap.add_argument("--log", default=None, help="console log of the experiment (counts dropped reflector replies)")
     ap.add_argument("--out", default=None, help="output folder (default <runs>/paper_figures, git-ignored)")
     a = ap.parse_args()
     out = Path(a.out) if a.out else Path(a.runs) / "paper_figures"
     out.mkdir(parents=True, exist_ok=True)
-    s = stats(load(Path(a.runs)))
+    sj = Path(a.runs) / "summary.json"
+    summ = json.loads(sj.read_text(encoding="utf-8")) if sj.exists() else None
+    s = stats(load(Path(a.runs)), count_dropped(Path(a.log)) if a.log else None, summ)
     (out / "results_table.md").write_text(table(s), encoding="utf-8")
     figures(s, out)
     print(f"wrote results_table.md and 4 figures to {out}/")
