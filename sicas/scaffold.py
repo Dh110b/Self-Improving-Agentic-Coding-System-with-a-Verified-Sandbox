@@ -187,6 +187,58 @@ def apply_diff(sc: Scaffold, diff: dict, allowed: tuple[str, ...] | set[str] = C
     return new
 
 
+_DEFAULT_PARAM = {"add_rule": "text", "set_system_prompt": "text", "add_memory": "text", "enable_tool": "name",
+                  "disable_tool": "name", "remove_skill": "name", "remove_rule": "index", "set_retrieval": "k"}
+_STR_OP = re.compile(r"^\s*([a-z_]+)\s*[\{\(](.*)[\}\)]\s*$", re.S)
+_KV = re.compile(r"""([a-z_]+)\s*[:=]\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|[^,}]+)""", re.S)
+
+
+def _unquote(v: str):
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        return v[1:-1].replace("\\'", "'").replace('\\"', '"')
+    return int(v) if re.fullmatch(r"-?\d+", v) else v
+
+
+def _repair_op(op):
+    """Turn a malformed op into a typed object, or return it unchanged if it cannot be recovered.
+
+    Handles 'add_rule{text: "..."}' strings, 'add_rule{"..."}' strings and {"add_rule": {...}} objects. It only
+    changes the SHAPE of an op; the result still goes through apply_diff, the same validation and the same gate.
+    """
+    if isinstance(op, str):
+        m = _STR_OP.match(op)
+        if not m or m.group(1) not in OP_COMPONENT:
+            return op
+        name, body = m.group(1), m.group(2).strip()
+        fields = {k: _unquote(v) for k, v in _KV.findall(body)}
+        if not fields and body and body != _DEFAULT_PARAM.get(name) and name in _DEFAULT_PARAM:
+            fields = {_DEFAULT_PARAM[name]: _unquote(body)}      # add_rule{'some text'}
+        if not fields:
+            return op                                            # e.g. add_rule{text}: no content to recover
+        return {"op": name, **fields}
+    if isinstance(op, dict) and "op" not in op and len(op) == 1:
+        name, val = next(iter(op.items()))
+        if name in OP_COMPONENT:
+            if isinstance(val, dict):
+                return {"op": name, **val}
+            if name in _DEFAULT_PARAM:
+                return {"op": name, _DEFAULT_PARAM[name]: val}
+    return op
+
+
+def repair_diff(diff: dict) -> tuple[dict, int]:
+    """Return (diff with malformed ops repaired, number of ops repaired)."""
+    if not isinstance(diff, dict) or not isinstance(diff.get("ops"), list):
+        return diff, 0
+    ops, n = [], 0
+    for op in diff["ops"]:
+        new = _repair_op(op)
+        n += new is not op
+        ops.append(new)
+    return {**diff, "ops": ops}, n
+
+
 def parse_json_object(text: str) -> dict | None:
     """Extract the first JSON object from free-form LLM text (handles ``` fences)."""
     dec = json.JSONDecoder()

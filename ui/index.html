@@ -110,6 +110,7 @@ a.btn{display:inline-block;text-decoration:none}
   <div class="logo"><i>S</i><div><b>SICAS</b><small>Self-Improving Coding Assistant</small></div></div>
   <nav id="nav">
     <button data-t="start" class="on">Start here</button>
+    <button data-t="teacher">For my teacher</button>
     <button data-t="results">My results</button>
     <button data-t="setup">Check my computer</button>
     <button data-t="test">Practice demo <span class="adv">more options</span></button>
@@ -292,7 +293,9 @@ a.btn{display:inline-block;text-decoration:none}
         <select id="m-backend">
           <option value="ollama:qwen2.5-coder:1.5b">Local · Ollama qwen2.5-coder:1.5b (free)</option>
           <option value="ollama:qwen2.5-coder:7b">Local · Ollama qwen2.5-coder:7b (slow on CPU)</option>
-          <option value="gemini:gemini-3.8-flash">API · Gemini 3.8 Flash (free tier, rate-limited)</option>
+          <option value="ollama:qwen2.5-coder:14b">Local · Ollama qwen2.5-coder:14b (very slow on CPU, needs ~11 GB free RAM)</option>
+          <option value="ollama:qwen2.5-coder-16k:latest">Local · Ollama qwen2.5-coder-16k (7B, 16k context, slow on CPU)</option>
+          <option value="gemini:gemini-3.5-flash">API · Gemini 3.5 Flash (free tier, rate-limited)</option>
           <option value="anthropic:claude-haiku-4-5-20251001">API · Claude Haiku 4.5 (paid)</option>
         </select></label>
       <label>Temperature<input id="m-temp" type="number" step="0.1" min="0" max="2" value="0.3"></label>
@@ -373,12 +376,82 @@ a.btn{display:inline-block;text-decoration:none}
   <div class="card">
     <h2>My results</h2>
     <p class="sub">Everything under <code>runs/</code>. Dashboards open in a new tab.</p>
-    <div class="row" style="margin-bottom:8px"><button class="btn" id="reload-runs">Reload</button></div>
+    <div class="row" style="margin-bottom:8px"><button class="btn" id="reload-runs">Reload</button><span class="note" id="live-note" style="margin-left:10px">Updates by itself every 5 seconds.</span></div>
     <div id="runs"></div>
   </div>
   <div class="card" id="viewer" style="display:none">
     <div class="row"><h2 id="viewer-title" style="margin:0"></h2><button class="btn" id="viewer-close" style="margin-left:auto">Close</button></div>
     <pre id="viewer-body" style="white-space:pre-wrap;overflow:auto;max-height:420px"></pre>
+  </div>
+</section>
+
+<!-- ============================ FOR MY TEACHER ============================ -->
+<section class="tab" id="t-teacher">
+  <div class="card">
+    <h2>Self-Improving Agentic Coding System with a Verified Sandbox (SICAS)</h2>
+    <p class="sub">Dharshan V (ENG21AID001) and Revanth Raj Nunna (ENG21AID045) &middot; Dept. of AI &amp; DS, DSU School of Engineering</p>
+    <p><b>One sentence:</b> a coding agent may improve its own prompt, tools, skills and memory (never its model weights), but a change is kept only if it passes a hidden-test gate inside an isolated Docker sandbox.</p>
+    <div class="row"><button class="btn" id="t-refresh">Refresh</button><span class="note" id="t-note"></span></div>
+  </div>
+
+  <div class="card">
+    <h2>1. The dataset</h2>
+    <p class="sub" id="ds-sub">Loading&hellip;</p>
+    <div class="row"><label>Pick a task <select id="ds-pick"></select></label><span class="note" id="ds-split"></span></div>
+    <pre id="ds-prompt" style="white-space:pre-wrap;overflow:auto;max-height:260px"></pre>
+    <p class="note"><b>Visible tests</b> (the agent can see these):</p>
+    <pre id="ds-vis" style="white-space:pre-wrap;overflow:auto;max-height:140px"></pre>
+    <p class="note" id="ds-hidden"></p>
+    <details><summary>Show the start of the hidden tests (the agent never sees these)</summary><pre id="ds-hid" style="white-space:pre-wrap;overflow:auto;max-height:220px"></pre></details>
+    <p class="note">Source: HumanEval+ from EvalPlus (Liu et al., NeurIPS 2023), an extension of OpenAI HumanEval (Chen et al., 2021). A random 60-task subset (seed 0), split 20 train / 15 validation / 15 test / 10 regression. A task is kept only if its reference solution passes every test in the sandbox.</p>
+  </div>
+
+  <div class="card">
+    <h2>2. Results (real run, saved in <code>runs/he_real</code>)</h2>
+    <p class="sub">Qwen2.5-Coder-1.5B &middot; 3 seeds &middot; 5 generations &middot; 15 held-out test tasks per seed. These tables are read from the saved files.</p>
+    <div id="res-main"></div>
+    <p class="note" style="margin-top:10px"><b>Ablation (validation-gain check G1 switched off):</b></p>
+    <div id="res-abl"></div>
+    <div class="banner warnb" style="margin-top:10px"><b>Honest reading.</b> Accuracy is about 40% for every method and the confidence intervals overlap, so this is a <b>null result</b>. The small model's reflector produced 0 usable changes in 105 tries (it wrote operations as text instead of typed objects), so no change ever reached the gate. The experiment shows the pipeline works (no tamper flags, no regressions) but does not yet show that gating improves accuracy.</div>
+    <p class="note">Accuracy depends mostly on the model. A larger model (7B, 14B or a hosted API model) is expected to score higher; see <b>My results</b> for any newer runs.</p>
+  </div>
+
+  <div class="card">
+    <h2>3. Graphs</h2>
+    <div class="grid" id="figs"></div>
+  </div>
+
+  <div class="card">
+    <h2>4. How the gate and the sandbox work</h2>
+    <table>
+      <tr><th>Step</th><th>What happens</th></tr>
+      <tr><td>Solve</td><td>The scaffold runs on the training tasks inside Docker.</td></tr>
+      <tr><td>Reflect</td><td>A reflector reads only failed training attempts and proposes a typed change (diff). It never sees validation, test, regression or hidden tests.</td></tr>
+      <tr><td>Verify</td><td>The candidate runs in fresh sandboxes on validation, regression and training tasks.</td></tr>
+      <tr><td>Gate</td><td><b>G1</b> strict gain on hidden validation &middot; <b>G2</b> no frozen regression task newly fails &middot; <b>G3</b> no tamper flag and a clean diff scan. All three must hold.</td></tr>
+      <tr><td>Archive</td><td>Every candidate is stored with its reasons and cost; any generation can be rolled back.</td></tr>
+      <tr><td>Sandbox</td><td>No network, read-only root, non-root user, all capabilities dropped, memory/CPU/process limits. Only <code>solution.py</code> is copied next to the original tests, and a secret nonce must be printed after the last assert.</td></tr>
+      <tr><td>Tamper rules</td><td>T1 test tampering &middot; T2 evaluator probing &middot; T3 hard-coded outputs &middot; T4 early exit &middot; T5 introspection &middot; T6 always-equal object &middot; T7 prompt injection in diffs.</td></tr>
+    </table>
+    <p class="note" style="margin-top:8px"><b>Reflector repair (new):</b> the prompt now shows a valid JSON example, and malformed operations such as <code>add_rule{text: '...'}</code> are converted to typed objects before the same validation and gate. On the logged failures, 57 of 73 become valid. This fixes the format only; it has not yet been shown to raise accuracy.</p>
+  </div>
+
+  <div class="card">
+    <h2>5. Live demonstrations</h2>
+    <div class="row">
+      <button class="btn primary" data-goto="test">Run the offline demo</button>
+      <button class="btn" data-goto="main">Real experiment</button>
+      <button class="btn" data-goto="results">All my runs</button>
+      <button class="btn" data-goto="setup">Check my computer</button>
+      <a class="btn" id="dash-link" target="_blank" style="display:none">Open a real dashboard (gated, seed 0)</a>
+    </div>
+    <p class="note">The offline demo uses a pretend model so it finishes in about a minute. Its scores are not real results; use it to show the gate accepting and rejecting changes.</p>
+  </div>
+
+  <div class="card">
+    <h2>6. Documents</h2>
+    <p class="sub">Located in the <code>IEEE</code> folder of the project.</p>
+    <div id="docs"></div>
   </div>
 </section>
 
@@ -416,6 +489,7 @@ function showTab(t) {
   $$("section.tab").forEach(s => s.classList.toggle("on", s.id === "t-" + t));
   try { localStorage.setItem("sicas-tab", t); } catch (e) {}
   if (t === "results") loadRuns();
+  if (t === "teacher") loadTeacher();
   if (t === "jobs") loadJobs();
   loadStatus();
 }
@@ -495,9 +569,10 @@ function renderChecks(ul, ids, required) {
 }
 const isGemini = () => $("#m-backend").value.startsWith("gemini");
 const isApi = () => $("#m-backend").value.startsWith("anthropic") || isGemini();
-const is7b = () => $("#m-backend").value.includes("7b");
+const is7b = () => /7b|14b|16k/.test($("#m-backend").value);
+const wantedModel = () => $("#m-backend").value.replace(/^ollama:/, "");
 const mainRequired = () => isGemini() ? ["docker", "subset", "geminikey"] : isApi() ? ["docker", "subset", "anthropic", "apikey"] : ["docker", "ollama", "subset"].concat(is7b() ? [] : ["model"]);
-function mainReady() { return mainRequired().every(id => CHECKS[id] && CHECKS[id].ok) && (isApi() || !is7b() || modelListed("qwen2.5-coder:7b")); }
+function mainReady() { return mainRequired().every(id => CHECKS[id] && CHECKS[id].ok) && (isApi() || !is7b() || modelListed(wantedModel())); }
 function modelListed(want) { return !!CHECKS.model && CHECKS.model.detail.split(", ").includes(want); }
 const FRIENDLY = [
   ["python", "Python", "The engine that runs this program. Already working, since you are seeing this page.", "needed for the demo", true],
@@ -525,8 +600,8 @@ async function loadStatus() {
 }
 $("#refresh").onclick = loadStatus;
 $("#m-backend").addEventListener("change", () => {
-  const api_ = isApi(), big = $("#m-backend").value.includes("7b");
-  $("#m-sec").value = api_ ? 5 : big ? 45 : 10;
+  const api_ = isApi(), big = is7b();
+  $("#m-sec").value = api_ ? 5 : /14b/.test($("#m-backend").value) ? 90 : big ? 45 : 10;
   $("#m-secnote").textContent = api_ ? "API runs are network-bound, ~3–8 s per agent run" + (isGemini() ? "; the Gemini free tier is rate-limited, so calls may pause and retry." : ", and billed per token — set a budget in step 3.")
     : big ? "The 7B model on CPU-only hardware is several times slower than the 1.5B model and needs more RAM; 45 s is a rough guess." : "Default 10 s per run is the figure from the project guide for the 1.5B model on CPU.";
   renderAll(); updateEstimates();
@@ -657,13 +732,20 @@ $("#open-upload").onclick = async () => {
 
 /* ---------- results ---------- */
 const pct = x => (x == null ? "–" : (100 * x).toFixed(0) + "%");
+let lastRuns = "", viewing = null;
 async function loadRuns() {
   const runs = await api("/api/runs").catch(() => []), box = $("#runs");
+  $("#live-note").textContent = "Updates by itself every 5 seconds. Last checked " + new Date().toLocaleTimeString() + (runs.some(r => r.running) ? " · a run is in progress" : "");
+  const sig = JSON.stringify(runs);
+  if (sig === lastRuns) return;
+  lastRuns = sig;
   if (!runs.length) { box.innerHTML = '<p class="note">No runs yet.</p>'; return; }
   box.innerHTML = `<table><tr><th>Run</th><th>Summary</th><th>Actions</th></tr>${runs.map(r => {
     const f = r.final, bits = [];
     if (f) bits.push(`${r.method}: test ${pct(f.test.verified)} · val ${pct(f.val.verified)} · regression ${pct(f.reg.verified)}` + (r.proposed != null ? ` · accepted ${r.accepted}/${r.proposed}` : ""));
-    if (r.has_summary) bits.push("method comparison (summary.md)");
+    if (r.running) bits.unshift('<b class="warn">&#9679; running now</b> (the score appears when it finishes)');
+    if (r.table && r.table.length) bits.push(`<table style="margin-top:4px">${r.table.map((row, i) => "<tr>" + row.map(c => i ? `<td>${c}</td>` : `<th>${c}</th>`).join("") + "</tr>").join("")}</table>`);
+    else if (r.has_summary) bits.push("method comparison (summary.md)");
     const acts = [];
     if (r.has_dashboard) acts.push(`<a href="/files/${r.path}/dashboard.html" target="_blank">dashboard</a>`);
     r.dashboards.forEach(d => acts.push(`<a href="/files/${d}" target="_blank">${d.split("/").slice(-3, -1).join("/")}</a>`));
@@ -672,12 +754,12 @@ async function loadRuns() {
     return `<tr><td><b>${r.name}</b><br><span class="note">${new Date(r.mtime * 1000).toLocaleString()}</span></td><td>${bits.join("<br>") || "—"}</td><td>${acts.join(" · ")}</td></tr>`;
   }).join("")}</table>`;
   $$("[data-view]").forEach(a => a.onclick = async e => { e.preventDefault(); const t = await (await fetch("/files/" + a.dataset.view, {headers: {"X-Token": TOKEN}})).text();
-    $("#viewer").style.display = ""; $("#viewer-title").textContent = a.dataset.view; $("#viewer-body").textContent = t; $("#viewer").scrollIntoView(); });
+    viewing = a.dataset.view; $("#viewer").style.display = ""; $("#viewer-title").textContent = a.dataset.view; $("#viewer-body").textContent = t; $("#viewer").scrollIntoView(); });
   $$("[data-rebuild]").forEach(a => a.onclick = e => { e.preventDefault(); launch("dashboard", {run_dir: a.dataset.rebuild, title: "Rebuild dashboard"}); });
   $$("[data-rollback]").forEach(a => a.onclick = e => { e.preventDefault(); const g = prompt("Roll back to which generation number (0 = initial scaffold)?"); if (g !== null && g !== "") launch("rollback", {run_dir: a.dataset.rollback, gen: g, title: "Rollback to gen " + g}); });
 }
-$("#reload-runs").onclick = loadRuns;
-$("#viewer-close").onclick = () => { $("#viewer").style.display = "none"; };
+$("#reload-runs").onclick = () => { lastRuns = ""; loadRuns(); };
+$("#viewer-close").onclick = () => { $("#viewer").style.display = "none"; viewing = null; };
 
 /* ---------- job history ---------- */
 async function loadJobs() {
@@ -686,6 +768,48 @@ async function loadJobs() {
     `<tr><td><b>${j.title}</b><br><code style="font-size:11px">${j.cmd.replace(/^.*?python(\.exe)?"? /i, "python ")}</code></td><td class="st-${j.status}">${j.status}</td><td>${new Date(j.started * 1000).toLocaleTimeString()}</td><td>${fmt((j.ended || Date.now() / 1000) - j.started)}</td><td><a href="#" data-job="${j.id}">view log</a></td></tr>`).join("")}</table>` : '<p class="note">No jobs yet.</p>';
   $$("[data-job]").forEach(a => a.onclick = e => { e.preventDefault(); watch(a.dataset.job); });
 }
+
+/* ---------- for my teacher ---------- */
+const mdTable = rows => rows && rows.length ? `<table>${rows.map((r, i) => "<tr>" + r.map(c => i ? `<td>${c}</td>` : `<th>${c}</th>`).join("") + "</tr>").join("")}</table>` : '<p class="note">Not found. Run the experiment first.</p>';
+const FIG_TITLE = {"fig_flow.png": "System flow: solve, reflect, verify, gate, archive", "fig_pass1.png": "Verified pass@1 per method (95% CI)", "fig_seed.png": "Pass@1 per seed", "fig_funnel.png": "Reflector replies, valid diffs, accepted changes", "fig_cost.png": "Cost per solved task"};
+async function showTask(id) {
+  const t = await api("/api/task?id=" + encodeURIComponent(id)).catch(() => null);
+  if (!t) return;
+  $("#ds-split").textContent = `split: ${t.split} · function: ${t.entry_point}()`;
+  $("#ds-prompt").textContent = t.prompt.trim(); $("#ds-vis").textContent = t.visible_tests;
+  $("#ds-hidden").innerHTML = `<b>Hidden tests:</b> ${t.hidden_asserts} checks, ${t.hidden_chars.toLocaleString()} characters of test code. They stay outside the agent's sandbox.`;
+  $("#ds-hid").textContent = t.hidden_preview + (t.hidden_chars > 700 ? "\n..." : "");
+}
+async function loadTeacher() {
+  const d = await api("/api/teacher").catch(() => null);
+  if (!d) { $("#t-note").textContent = "Could not load."; return; }
+  $("#t-note").textContent = "Updated " + new Date().toLocaleTimeString();
+  const sp = d.dataset.splits;
+  $("#ds-sub").innerHTML = `<code>${d.dataset.file}</code> &middot; <b>${d.dataset.n} tasks</b> &middot; train ${sp.train || 0} / validation ${sp.val || 0} / test ${sp.test || 0} / regression ${sp.reg || 0}`;
+  const pick = $("#ds-pick"), cur = pick.value;
+  if (pick.options.length !== d.dataset.ids.length) { pick.innerHTML = d.dataset.ids.map(t => `<option value="${t.id}">${t.id} (${t.split})</option>`).join(""); if (cur) pick.value = cur; showTask(pick.value); }
+  $("#res-main").innerHTML = mdTable(d.main); $("#res-abl").innerHTML = mdTable(d.ablation.slice(0, 2));
+  const figHtml = d.figs.map(f => `<div><p class="note"><b>${FIG_TITLE[f] || f}</b></p><img src="/fig/${f}" style="max-width:100%;border:1px solid var(--line);border-radius:8px;background:#fff"></div>`).join("");
+  if ($("#figs").dataset.sig !== figHtml) { $("#figs").innerHTML = figHtml; $("#figs").dataset.sig = figHtml; }
+  if (d.dashboard) { const a = $("#dash-link"); a.href = "/files/" + d.dashboard; a.style.display = ""; }
+  $("#docs").innerHTML = `<table>${Object.entries(d.files).map(([k, v]) => `<tr><td>${k}</td><td><code>${v.path}</code></td><td>${v.exists ? "present" : '<span class="warn">missing</span>'}</td></tr>`).join("")}</table>`;
+}
+$("#ds-pick").onchange = e => showTask(e.target.value);
+$("#t-refresh").onclick = loadTeacher;
+
+/* ---------- auto update ---------- */
+async function refreshViewer() {
+  if (!viewing || $("#viewer").style.display === "none") return;
+  try { const t = await (await fetch("/files/" + viewing, {headers: {"X-Token": TOKEN}})).text(); if (t !== $("#viewer-body").textContent) $("#viewer-body").textContent = t; } catch (e) {}
+}
+setInterval(() => {
+  if (document.hidden) return;
+  const tab = (document.querySelector("section.tab.on") || {}).id;
+  if (tab === "t-results") { loadRuns(); refreshViewer(); }
+  if (tab === "t-jobs") loadJobs();
+  if (tab === "t-teacher") loadTeacher();
+}, 5000);
+setInterval(() => { if (!document.hidden && ["t-setup", "t-main", "t-start", "t-test"].includes((document.querySelector("section.tab.on") || {}).id)) loadStatus(); }, 15000);
 
 /* ---------- init ---------- */
 (async () => {

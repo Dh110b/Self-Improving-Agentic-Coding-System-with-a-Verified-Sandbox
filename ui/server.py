@@ -112,6 +112,10 @@ def status() -> dict:
     add("ollama", "Ollama running", oll_ok, f"{len(models)} model(s)" if oll_ok else out[:120] or "not found")
     add("model", "Model qwen2.5-coder:1.5b pulled", "qwen2.5-coder:1.5b" in models,
         ", ".join(models) or "none", None if "qwen2.5-coder:1.5b" in models else "pull_model")
+    for mid, tag, lab in (("model7b", "qwen2.5-coder:7b", "Qwen2.5-Coder 7B"),
+                          ("model16k", "qwen2.5-coder-16k:latest", "Qwen2.5-Coder 16k (7B)"),
+                          ("model14b", "qwen2.5-coder:14b", "Qwen2.5-Coder 14B")):
+        add(mid, f"Model {lab} (optional)", tag in models, "installed" if tag in models else f"not installed: ollama pull {tag.replace(':latest', '')}")
     ds, sub = ROOT / "data/humaneval_plus.jsonl", ROOT / "data/he_subset.jsonl"
     add("dataset", "Dataset data/humaneval_plus.jsonl", ds.exists(),
         f"{ds.stat().st_size // 1_000_000} MB" if ds.exists() else "missing", None if ds.exists() else "convert_dataset")
@@ -327,6 +331,22 @@ def list_runs() -> list[dict]:
         if item["has_summary"]:
             for sub in sorted(d.glob("*/seed*/dashboard.html")):
                 item["dashboards"].append(sub.relative_to(ROOT).as_posix())
+            try:  # first four columns of the method-comparison table, so the panel can show it inline
+                rows = [[c.strip() for c in ln.strip().strip("|").split("|")][:4]
+                        for ln in (d / "summary.md").read_text(encoding="utf-8").splitlines() if ln.startswith("|")]
+                item["table"] = [r for i, r in enumerate(rows) if i != 1]
+            except Exception:
+                pass
+        # still running? a job of this panel that mentions the folder, or files written in the last 15 minutes
+        job_live = any(j.get("status") == "running" and f"runs/{d.name}" in " ".join(map(str, j.get("argv", []))).replace("\\", "/")
+                       for j in JOBS.values())
+        try:
+            newest = max((f.stat().st_mtime for f in d.rglob("*") if f.is_file()), default=0)
+        except OSError:
+            newest = 0
+        item["running"] = bool(job_live or (not item["has_result"] and not item["has_summary"]
+                                            and time.time() - newest < 900))
+        item["mtime"] = max(item["mtime"], newest)
         if item["has_result"]:
             try:
                 r = json.loads((d / "result.json").read_text(encoding="utf-8"))
@@ -340,6 +360,68 @@ def list_runs() -> list[dict]:
         out.append(item)
     return out
 
+
+
+# ---------------------------------------------------------------------------- "For my teacher" tab
+_TASKS: list | None = None
+FIG_DIRS = [RUNS / "he_real" / "paper_figures", ROOT / "IEEE" / "paper" / "figures"]
+FIG_RE = re.compile(r"fig_(pass1|seed|funnel|cost|flow)\.png")
+
+
+def _tasks() -> list:
+    global _TASKS
+    if _TASKS is None:
+        f = ROOT / "data" / "he_subset.jsonl"
+        _TASKS = [json.loads(ln) for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip()] if f.exists() else []
+    return _TASKS
+
+
+def _md_table(path: Path) -> list[list[str]]:
+    try:
+        rows = [[c.strip() for c in ln.strip().strip("|").split("|")]
+                for ln in path.read_text(encoding="utf-8").splitlines() if ln.startswith("|")]
+    except OSError:
+        return []
+    return [r for i, r in enumerate(rows) if i != 1]
+
+
+def teacher() -> dict:
+    ts = _tasks()
+    splits: dict[str, int] = {}
+    for t in ts:
+        splits[t["split"]] = splits.get(t["split"], 0) + 1
+
+    def pick(table, cols):
+        if not table:
+            return []
+        idx = [table[0].index(c) for c in cols if c in table[0]]
+        return [[r[i] for i in idx] for r in table]
+
+    cols = ["method", "test pass@1 (verified)", "95% CI", "regression rate", "tamper-run rate", "cost / solved ($)"]
+    main = pick(_md_table(RUNS / "he_real" / "summary.md"), cols)
+    abl = pick(_md_table(RUNS / "ablate_no_val" / "summary.md"), cols)
+    figs = [n for n in ("fig_flow.png", "fig_pass1.png", "fig_seed.png", "fig_funnel.png", "fig_cost.png")
+            if any((d / n).exists() for d in FIG_DIRS)]
+    files = {}
+    for label, rel in (("Research paper (Word)", "IEEE/paper/IEEE_Paper.docx"), ("Research paper (LaTeX, Overleaf)", "IEEE/paper/main.tex"),
+                       ("Proposal slides", "IEEE/presentations/SICAS_Proposal.pptx"), ("Demo slides", "IEEE/presentations/SICAS_Demo.pptx"),
+                       ("Pitch slides", "IEEE/presentations/SICAS_Pitching.pptx"), ("Preparation guide (PDF)", "IEEE/preparation/SICAS_Preparation_Guide.pdf")):
+        files[label] = {"path": rel, "exists": (ROOT / rel).exists()}
+    dash = RUNS / "he_real" / "gated" / "seed0" / "dashboard.html"
+    return {"dataset": {"file": "data/he_subset.jsonl", "n": len(ts), "splits": splits,
+                        "ids": [{"id": t["id"], "split": t["split"]} for t in ts]},
+            "main": main, "ablation": abl, "figs": figs, "files": files,
+            "dashboard": dash.relative_to(ROOT).as_posix() if dash.exists() else None}
+
+
+def task_detail(tid: str) -> dict | None:
+    for t in _tasks():
+        if t["id"] == tid:
+            hid = t.get("hidden_tests", "")
+            return {"id": t["id"], "split": t["split"], "entry_point": t["entry_point"], "prompt": t["prompt"],
+                    "visible_tests": t["visible_tests"], "hidden_chars": len(hid),
+                    "hidden_asserts": hid.count("assert"), "hidden_preview": hid[:700]}
+    return None
 
 # ---------------------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
@@ -382,8 +464,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, {"error": "not found"})
             ctype = {".html": "text/html", ".json": "application/json"}.get(f.suffix, "text/plain")
             return self._send(200, f.read_bytes(), ctype)
+        if u.path.startswith("/fig/"):  # whitelisted result graphs
+            name = unquote(u.path[len("/fig/"):])
+            f = next((d / name for d in FIG_DIRS if FIG_RE.fullmatch(name) and (d / name).exists()), None)
+            if f is None:
+                return self._send(404, {"error": "not found"})
+            return self._send(200, f.read_bytes(), "image/png")
         if not self._authed():
             return self._send(401, {"error": "bad token"})
+        if u.path == "/api/teacher":
+            return self._send(200, teacher())
+        if u.path == "/api/task":
+            t = task_detail(q.get("id", [""])[0])
+            return self._send(200 if t else 404, t or {"error": "no such task"})
         if u.path == "/api/status":
             return self._send(200, status())
         if u.path == "/api/jobs":

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from .llm import LLM, CostMeter
 from .scaffold import (COMPONENTS, TOOLS, DiffError, Scaffold, apply_diff, diff_components,
-                       parse_json_object)
+                       parse_json_object, repair_diff)
 
 log =logging.getLogger(__name__)
 
@@ -21,7 +21,11 @@ early. Reply with ONLY a JSON object:
 {"rationale": str, "ops": [ <op>, ... ]}
 Ops: add_rule{text}, remove_rule{index}, set_system_prompt{text}, enable_tool{name},
 disable_tool{name}, add_skill{name,description,content}, remove_skill{name},
-set_retrieval{k}, add_memory{text}. Tools available: """ + ", ".join(TOOLS) + "."
+set_retrieval{k}, add_memory{text}. Each op is a JSON OBJECT with an "op" field, never a string.
+Example of a valid reply:
+{"rationale": "Solutions often miss empty-input cases.",
+ "ops": [{"op": "add_rule", "text": "Handle empty and single-element inputs explicitly."}]}
+Tools available: """ + ", ".join(TOOLS) + "."
 
 
 @dataclass
@@ -57,6 +61,9 @@ class Reflector:
                 log.warning("reflector: candidate %d dropped, reply not parseable as JSON: %r",
                             i, resp.text[:300])
                 continue
+            diff, n_fixed = repair_diff(diff)
+            if n_fixed:
+                log.info("reflector: candidate %d, repaired %d malformed op(s)", i, n_fixed)
             try:
                 new = apply_diff(sc, diff, self.allowed)
             except DiffError as e:
