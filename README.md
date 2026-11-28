@@ -46,7 +46,7 @@ The 60-task subset `data/he_subset.jsonl` is included in the repo; the large `da
 
 | item | state |
 |---|---|
-| Pipeline (agent, sandbox, tamper detector, gate, archive, dashboard, experiments) | implemented, 42 tests |
+| Pipeline (agent, sandbox, tamper detector, gate, archive, dashboard, experiments) | implemented, 47 tests |
 | Docker sandbox | verified on Docker 29.x (no network, read-only mount tests pass) |
 | Mock-LLM demo | works offline; **simulation only, not evidence** |
 | Web control panel | `ui/` - every terminal step as a button, with prerequisite checks and time estimates |
@@ -54,7 +54,7 @@ The 60-task subset `data/he_subset.jsonl` is included in the repo; the large `da
 | Code-to-tasks converter | `python -m sicas convert` or the upload page's code tab - Python, C, C++, Java, C#, JS, TS, Go, Rust, Kotlin, Swift, PHP files -> tasks JSONL |
 | Real model | Ollama + `qwen2.5-coder:1.5b` (local, via Ollama), smoke-tested on toy and HumanEval+ tasks |
 | HumanEval+ subset (60 tasks, validated) | `data/he_subset.jsonl` (20 train / 15 val / 15 test / 10 regression) |
-| Real-model run | `runs/he_real` (4 methods x 3 seeds, 15 test tasks per seed): fixed, ungated and gated 0.400 verified pass@1, Reflexion 0.422; CIs overlap, so no method is separable. The reflector returned no usable diff in 105 of 105 attempts (operations written as text, not typed objects), so no candidate reached the gate and the scaffold never changed; the G1-off ablation (`runs/ablate_no_val`) scored 0.444 and was equally empty |
+| Real-model run | `runs/he_real` (4 methods x 3 seeds, 15 test tasks per seed): fixed, ungated and gated 0.400 verified pass@1, Reflexion 0.422; CIs overlap, so no method is separable. The reflector returned no usable diff in 105 of 105 attempts (operations written as text, not typed objects), so no candidate reached the gate and the scaffold never changed (a tolerant `repair_diff` step and a stricter reflector prompt were added afterwards; `runs/he_real` predates them and has not been re-run); the G1-off ablation (`runs/ablate_no_val`) scored 0.444 and was equally empty |
 | Final real-model results | in progress; paper tables stay marked pending until filled with real numbers |
 
 ## Quick start
@@ -65,7 +65,7 @@ It has a *Test run* tab (mock LLM) and a *Main run* tab (real model) with prereq
 
 ```powershell
 python -m sicas doctor                                   # environment check
-python -m pytest tests -q                                # 42 tests (the Docker one is skipped if Docker is off)
+python -m pytest tests -q                                # 47 tests (the Docker one is skipped if Docker is off)
 python -m sicas evolve --method gated --out runs/demo    # offline mock demo -> runs/demo/dashboard.html
 python -m sicas experiment --seeds 3 --generations 8 --candidates 4 --out runs/exp   # mock, 4 methods x 3 seeds
 ```
@@ -145,7 +145,7 @@ The CLI refuses to run a real LLM's code without Docker unless `--allow-unsafe-l
 | `sicas/evaluator.py` | runs agent, then verifies in **fresh** sandboxes with hidden tests + secret nonce |
 | `sicas/tamper.py` | tamper / reward-hacking taxonomy T1-T7 and detector |
 | `sicas/scaffold.py` | scaffold data model + structured **diff format** (`apply_diff`) |
-| `sicas/reflection.py` | failed trajectories -> candidate diffs (train split only) |
+| `sicas/reflection.py` | failed trajectories -> candidate diffs (train split only); malformed ops from small models are repaired by `repair_diff` (in `scaffold.py`) before validation |
 | `sicas/gate.py` | verification gate (G1 val, G2 regression, G3 tamper) |
 | `sicas/archive.py`, `dashboard.py` | versioned archive, lineage, rollback, HTML dashboard |
 | `sicas/evolve.py`, `experiment.py`, `stats.py` | the loop; methods x seeds; mean +/- std, bootstrap CIs |
@@ -156,7 +156,7 @@ The CLI refuses to run a real LLM's code without Docker unless `--allow-unsafe-l
 | `sicas/convert.py` | code files (12 languages) -> tasks JSONL; tests from doctests, asserts, or in-code examples; behind `python -m sicas convert` |
 | `sicas/web.py` | upload page + background job runner behind `python -m sicas serve` (stdlib only) |
 | `ui/server.py`, `ui/index.html`, `start_ui.bat` | local web control panel (stdlib HTTP server + single-page UI) |
-| `tests/` | 42 tests: sandbox, scaffold/archive, tamper detector, evaluator/gate, converter |
+| `tests/` | 47 tests: sandbox, scaffold/archive, tamper detector, evaluator/gate, converter, diff repair |
 | `Dockerfile.sandbox` | optional hardened image definition; by default the sandbox uses the stock `python:3.11-slim` image |
 | `docs/DESIGN.md` | design, threat model, experiment table, limitations |
 
@@ -174,7 +174,7 @@ effects; the fixed baseline is not given extra sampling at equal compute.
 ## Control panel (web UI)
 
 ```powershell
-python ui/server.py          # or double-click start_ui.bat; opens http://127.0.0.1:8765
+python ui/server.py          # or double-click start_ui.bat (starts Docker Desktop and Ollama if they are not running); opens http://127.0.0.1:8765
 ```
 
 Standard library only; listens on `127.0.0.1` with a per-session token; commands are built from validated argument lists (no shell strings) and output folders are confined to `runs/`.
@@ -183,8 +183,9 @@ Standard library only; listens on `127.0.0.1` with a per-session token; commands
 |---|---|
 | Setup & checks | live status of Python, Docker, Ollama, model, dataset, subset, pytest, evalplus, anthropic SDK, API key, disk, CPU; one-click fixes (start Docker, pull model, build data, pip install) |
 | Test run | offline mock-LLM demo: environment check, tests, one evolve run, all-method comparison |
-| Main run | real model (Ollama 1.5B/7B, Gemini, or Claude Haiku): prepare data, small trial, full experiment, ablations; buttons unlock when required items are ready |
-| Results | all folders in `runs/`: dashboards, `summary.md`, `result.json`, rebuild dashboard, roll back to a generation |
+| Main run | real model (Ollama Qwen2.5-Coder 1.5B/7B/14B/16k, Gemini, or Claude Haiku/Sonnet): prepare data, small trial, full experiment, ablations; buttons unlock when required items are ready |
+| Results | all folders in `runs/`: running/finished badge, inline method table, dashboards, `summary.md`, `result.json`, rebuild dashboard, roll back to a generation |
+| For my teacher | dataset and task browser (hidden tests summarised, never shown in full), main and ablation tables, result graphs, links to the paper and slides |
 | Job history | past jobs and logs (also saved to `runs/_ui_logs/`) |
 
 Time estimates = (number of agent runs implied by the settings) x (seconds per agent run, editable). Defaults: 10 s

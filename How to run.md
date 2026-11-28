@@ -24,7 +24,7 @@ Docker/Ollama helpers target Windows.
 | Anthropic API key | optional, Claude runs (billed) | `$env:ANTHROPIC_API_KEY = "your-key"` |
 
 **Minimum to try the project: Python only.** Part A (offline mock demo) and Parts 0/U with the `mock` LLM need nothing else.
-Check your setup any time with `python -m sicas doctor`; verify the install with `python -m pytest tests -q` (42 tests; the Docker one is skipped if Docker is off).
+Check your setup any time with `python -m sicas doctor`; verify the install with `python -m pytest tests -q` (47 tests; the Docker one is skipped if Docker is off).
 
 You can do everything below either **in the web control panel (Part 0, easiest)** or **in the terminal (Parts A and B)**.
 To improve **your own coding tasks** by uploading a file, see **Part U** (upload page).
@@ -34,7 +34,7 @@ To improve **your own coding tasks** by uploading a file, see **Part U** (upload
 ## Part 0 - Web control panel (no terminal commands needed)
 
 ```powershell
-python ui/server.py            # or double-click start_ui.bat; browser opens http://127.0.0.1:8765
+python ui/server.py            # or double-click start_ui.bat, which first starts Docker Desktop and Ollama if needed; browser opens http://127.0.0.1:8765
 ```
 Leave that window open while you use the page. Close it (Ctrl+C) to shut the panel down; a running job is stopped with it.
 
@@ -44,7 +44,8 @@ Leave that window open while you use the page. Close it (Ctrl+C) to shut the pan
 | **Setup & checks** | See what is ready (green) or missing (red/amber) and fix it with one click: *Start Docker Desktop*, *Pull model*, *Convert dataset*, *Make subset*, *Install* (pytest / evalplus / anthropic). Enter an API key here for API runs (memory only). |
 | **Test run** | Offline mock-LLM demo = Part A: 1 check environment, 2 run tests, 3 one evolve run, 4 compare all methods. |
 | **Main run** | Real experiment = Part B: pick the model, then 1 prepare data, 2 small trial, 3 full experiment, 4 ablations. Run buttons stay disabled until the required items are green. |
-| **Results** | Open dashboards, read `summary.md` / `result.json`, rebuild a dashboard, roll back to a generation (Part A5). |
+| **Results** | See which runs are still running, the method table inline, open dashboards, read `summary.md` / `result.json`, rebuild a dashboard, roll back to a generation (Part A5). |
+| **For my teacher** | Browse the 60-task dataset (hidden tests are summarised, not shown), the main and ablation result tables, result graphs and links to the paper and slides. |
 | **Job history** | Re-open the log of any past job. Logs are also saved in `runs/_ui_logs/`. |
 
 The bar at the bottom shows live output, elapsed time versus the estimate, and a **Stop** button. Only one job runs at a time.
@@ -171,7 +172,7 @@ Shows the Python version, whether Docker is usable, and which sandbox will be us
 python -m pip install pytest
 python -m pytest tests -q
 ```
-Expected: all pass (36; the Docker sandbox test is reported as *skipped* if Docker is not running). About 2.5 minutes. Fast subset: `python -m pytest tests -q -k "not e2e"` (seconds).
+Expected: all pass (47; the Docker sandbox test is reported as *skipped* if Docker is not running). About 2.5 minutes. Fast subset: `python -m pytest tests -q -k "not e2e"` (seconds).
 
 ### A3. One self-improvement run
 ```powershell
@@ -201,7 +202,7 @@ python -m sicas dashboard runs/demo
 ```powershell
 ollama list            # should show qwen2.5-coder:1.5b
 ```
-If not: `ollama pull qwen2.5-coder:1.5b` (about 1 GB). A 7B model (`qwen2.5-coder:7b`) is stronger but far slower on CPU.
+If not: `ollama pull qwen2.5-coder:1.5b` (about 1 GB). Stronger models are selectable in the panel and web page but far slower on CPU: `qwen2.5-coder:7b`, `qwen2.5-coder-16k:latest` (7B, longer context) and `qwen2.5-coder:14b` (needs about 11 GB free RAM). The Setup tab shows which are installed.
 
 ### B2. Check the sandbox is Docker
 ```powershell
@@ -257,7 +258,7 @@ Same command as B5 with one extra flag and a new `--out` folder:
 ```powershell
 # GEMINI_API_KEY is read from .env; use a model id that is currently available in AI Studio
 $env:SICAS_TEMPERATURE = "0.3"
-python -m sicas experiment --llm gemini:gemini-3.8-flash --tasks data/he_subset.jsonl `
+python -m sicas experiment --llm gemini:gemini-3.5-flash --tasks data/he_subset.jsonl `
        --seeds 3 --generations 5 --candidates 3 --out runs/he_gemini
 ```
 The free tier is rate-limited: 429/5xx replies are retried with backoff, and a persistent failure stops the run (it never scores an empty reply as a wrong answer). `seed` is not sent to Gemini unless `SICAS_SEND_SEED=1`. Cost columns use the default per-token prices, so read them as relative token cost, not dollars. State the exact model and run date in the paper.
@@ -292,6 +293,7 @@ python -m sicas experiment --llm anthropic:claude-haiku-4-5-20251001 --tasks dat
 | `LLM quota exhausted` (HTTP 429) on a Gemini run | The free-tier quota is used up for now (it can be as low as 20 requests/day per model). Wait for it to reset, use another key, enable billing, or switch to Ollama. The run stops instead of scoring empty replies. |
 | Docker data filling C: | See "Docker data on another drive" in Step 0. |
 | Gated run accepts nothing and shows `proposed: 0` | The reflector dropped every candidate. Look for `reflector: candidate N dropped, ...` lines in the job log: unparseable JSON, invalid diff, or duplicate scaffold. |
+| Reflector log says `repaired N malformed op(s)` | A small model wrote ops as text (`add_rule{text: "..."}`); `repair_diff` converted them to typed ops. They still go through full validation and the gate. Ops with no recoverable content are still dropped. |
 | Log shows nothing for a long time | Normal. Use `python -u` so output is unbuffered. |
 | Everything is slow | CPU-only. Reduce `--seeds`, `--generations`, `--candidates`, or use fewer tasks. |
 | `SyntaxWarning: invalid escape sequence` when pasting regex via a shell | Edit files with an editor, not shell heredocs (PowerShell has no heredoc). |
