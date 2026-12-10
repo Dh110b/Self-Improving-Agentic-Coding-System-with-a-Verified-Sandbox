@@ -364,8 +364,8 @@ def list_runs() -> list[dict]:
 
 # ---------------------------------------------------------------------------- "For my teacher" tab
 _TASKS: list | None = None
-FIG_DIRS = [RUNS / "he_real" / "paper_figures", ROOT / "IEEE" / "paper" / "figures"]
-FIG_RE = re.compile(r"fig_(pass1|seed|funnel|cost|flow)\.png")
+FIG_DIRS = [ROOT / "IEEE" / "paper" / "figures", RUNS / "he_real" / "paper_figures"]
+FIG_RE = re.compile(r"fig_(pass1|seed|reg|cost|flow|delta|tamper|accept)\.png")
 
 
 def _tasks() -> list:
@@ -385,6 +385,30 @@ def _md_table(path: Path) -> list[list[str]]:
     return [r for i, r in enumerate(rows) if i != 1]
 
 
+ALL_MODELS_MD = RUNS / "combined_3models" / "ALL_RESULTS_from_log.md"
+ALL_MODELS_PNG = RUNS / "combined_3models" / "ALL_RESULTS_from_log.png"
+
+
+def _all_models() -> dict:
+    """Per-model result tables, read from the combined report (one '## model' section per model)."""
+    try:
+        text = ALL_MODELS_MD.read_text(encoding="utf-8")
+    except OSError:
+        return {"models": [], "note": "", "headline": ""}
+    note = next((ln.lstrip("> ").strip() for ln in text.splitlines() if ln.startswith(">")), "")
+    models, headline = [], []
+    for block in re.split(r"(?m)^## ", text)[1:]:
+        title, _, body = block.partition("\n")
+        title = title.strip()
+        rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in body.splitlines() if ln.startswith("|")]
+        rows = [r for i, r in enumerate(rows) if i != 1]
+        if title == "Headline":
+            headline = [ln.strip() for ln in body.splitlines() if ln.strip()]
+        elif rows:
+            models.append({"model": title, "table": rows})
+    return {"models": models, "note": note, "headline": headline}
+
+
 def teacher() -> dict:
     ts = _tasks()
     splits: dict[str, int] = {}
@@ -400,7 +424,7 @@ def teacher() -> dict:
     cols = ["method", "test pass@1 (verified)", "95% CI", "regression rate", "tamper-run rate", "cost / solved ($)"]
     main = pick(_md_table(RUNS / "he_real" / "summary.md"), cols)
     abl = pick(_md_table(RUNS / "ablate_no_val" / "summary.md"), cols)
-    figs = [n for n in ("fig_flow.png", "fig_pass1.png", "fig_seed.png", "fig_funnel.png", "fig_cost.png")
+    figs = [n for n in ("fig_flow.png", "fig_pass1.png", "fig_delta.png", "fig_seed.png", "fig_reg.png", "fig_tamper.png", "fig_accept.png", "fig_cost.png")
             if any((d / n).exists() for d in FIG_DIRS)]
     files = {}
     for label, rel in (("Research paper (Word)", "IEEE/paper/IEEE_Paper.docx"), ("Research paper (LaTeX, Overleaf)", "IEEE/paper/main.tex"),
@@ -410,6 +434,7 @@ def teacher() -> dict:
     dash = RUNS / "he_real" / "gated" / "seed0" / "dashboard.html"
     return {"dataset": {"file": "data/he_subset.jsonl", "n": len(ts), "splits": splits,
                         "ids": [{"id": t["id"], "split": t["split"]} for t in ts]},
+            "all_models": _all_models(), "all_fig": ALL_MODELS_PNG.exists(),
             "main": main, "ablation": abl, "figs": figs, "files": files,
             "dashboard": dash.relative_to(ROOT).as_posix() if dash.exists() else None}
 
@@ -464,6 +489,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, {"error": "not found"})
             ctype = {".html": "text/html", ".json": "application/json"}.get(f.suffix, "text/plain")
             return self._send(200, f.read_bytes(), ctype)
+        if u.path == "/fig-all-models.png":
+            if not ALL_MODELS_PNG.exists():
+                return self._send(404, {"error": "not found"})
+            return self._send(200, ALL_MODELS_PNG.read_bytes(), "image/png")
         if u.path.startswith("/fig/"):  # whitelisted result graphs
             name = unquote(u.path[len("/fig/"):])
             f = next((d / name for d in FIG_DIRS if FIG_RE.fullmatch(name) and (d / name).exists()), None)
