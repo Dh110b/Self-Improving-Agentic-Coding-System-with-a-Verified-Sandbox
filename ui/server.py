@@ -364,14 +364,17 @@ def list_runs() -> list[dict]:
 
 # ---------------------------------------------------------------------------- "For my teacher" tab
 _TASKS: list | None = None
+_TASKS_FILE = "data/he_full.jsonl"
 FIG_DIRS = [ROOT / "IEEE" / "paper" / "figures", RUNS / "he_real" / "paper_figures"]
-FIG_RE = re.compile(r"fig_(pass1|seed|reg|cost|flow|delta|tamper|accept)\.png")
+FIG_RE = re.compile(r"fig_(pass1|seed|reg|cost|flow|delta|tamper|accept|online|arch)\.png")
 
 
 def _tasks() -> list:
-    global _TASKS
+    global _TASKS, _TASKS_FILE
     if _TASKS is None:
-        f = ROOT / "data" / "he_subset.jsonl"
+        f = next((p for p in (ROOT / "data" / "he_full.jsonl", ROOT / "data" / "he_subset.jsonl") if p.exists()),
+                 ROOT / "data" / "he_full.jsonl")
+        _TASKS_FILE = f.relative_to(ROOT).as_posix()
         _TASKS = [json.loads(ln) for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip()] if f.exists() else []
     return _TASKS
 
@@ -409,6 +412,22 @@ def _all_models() -> dict:
     return {"models": models, "note": note, "headline": headline}
 
 
+def _online() -> list:
+    """Published (Qwen2.5-Coder report, Table 16) versus our measured pass@1 on HumanEval+, from the saved comparison."""
+    try:
+        return json.loads((RUNS / "combined_3models" / "online_comparison.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _classification() -> dict:
+    """Precision/recall/F1 and ensemble metrics from the 1.5B raw run (scripts/make_classification_metrics.py)."""
+    try:
+        return json.loads((RUNS / "all_local" / "classification_metrics.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def teacher() -> dict:
     ts = _tasks()
     splits: dict[str, int] = {}
@@ -424,7 +443,7 @@ def teacher() -> dict:
     cols = ["method", "test pass@1 (verified)", "95% CI", "regression rate", "tamper-run rate", "cost / solved ($)"]
     main = pick(_md_table(RUNS / "he_real" / "summary.md"), cols)
     abl = pick(_md_table(RUNS / "ablate_no_val" / "summary.md"), cols)
-    figs = [n for n in ("fig_flow.png", "fig_pass1.png", "fig_delta.png", "fig_seed.png", "fig_reg.png", "fig_tamper.png", "fig_accept.png", "fig_cost.png")
+    figs = [n for n in ("fig_flow.png", "fig_pass1.png", "fig_online.png", "fig_delta.png", "fig_seed.png", "fig_reg.png", "fig_tamper.png", "fig_accept.png", "fig_cost.png")
             if any((d / n).exists() for d in FIG_DIRS)]
     files = {}
     for label, rel in (("Research paper (Word)", "IEEE/paper/IEEE_Paper.docx"), ("Research paper (LaTeX, Overleaf)", "IEEE/paper/main.tex"),
@@ -432,9 +451,9 @@ def teacher() -> dict:
                        ("Pitch slides", "IEEE/presentations/SICAS_Pitching.pptx"), ("Preparation guide (PDF)", "IEEE/preparation/SICAS_Preparation_Guide.pdf")):
         files[label] = {"path": rel, "exists": (ROOT / rel).exists()}
     dash = RUNS / "he_real" / "gated" / "seed0" / "dashboard.html"
-    return {"dataset": {"file": "data/he_subset.jsonl", "n": len(ts), "splits": splits,
+    return {"dataset": {"file": _TASKS_FILE, "n": len(ts), "splits": splits,
                         "ids": [{"id": t["id"], "split": t["split"]} for t in ts]},
-            "all_models": _all_models(), "all_fig": ALL_MODELS_PNG.exists(),
+            "all_models": _all_models(), "all_fig": ALL_MODELS_PNG.exists(), "online": _online(), "classification": _classification(),
             "main": main, "ablation": abl, "figs": figs, "files": files,
             "dashboard": dash.relative_to(ROOT).as_posix() if dash.exists() else None}
 

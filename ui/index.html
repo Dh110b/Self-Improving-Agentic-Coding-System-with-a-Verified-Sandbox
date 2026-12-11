@@ -389,9 +389,15 @@ a.btn{display:inline-block;text-decoration:none}
 <section class="tab" id="t-teacher">
   <div class="card">
     <h2>Self-Improving Agentic Coding System with a Verified Sandbox (SICAS)</h2>
-    <p class="sub">Dharshan V (ENG21AID001) and Revanth Raj Nunna (ENG21AID045) &middot; Dept. of AI &amp; DS, DSU School of Engineering</p>
+    <p class="sub">Dharshan V, Revanth Raj Nunna &middot; Guides: Dr. Sarada Bantakunta, Nadavadi Harshith Gowd, Dr. T. Poongodi &middot; Dept. of CSE (AI &amp; DS), Dayananda Sagar University</p>
     <p><b>One sentence:</b> a coding agent may improve its own prompt, tools, skills and memory (never its model weights), but a change is kept only if it passes a hidden-test gate inside an isolated Docker sandbox.</p>
     <div class="row"><button class="btn" id="t-refresh">Refresh</button><span class="note" id="t-note"></span></div>
+  </div>
+
+  <div class="card">
+    <h2>Abstract</h2>
+    <p>Large language model coding agents increasingly try to improve themselves from experience, yet the improvement is usually judged by tests that the agent can see, which invites reward hacking, hides regressions and leaves the execution of generated code unsafe. This work studies verification-gated scaffold evolution: an agent revises its prompt, tools, skills, retrieval and memory but never its weights, and every change must pass a gate demanding a strict hidden validation gain, no new frozen-regression failure and no tamper flag. We implement the method as SICAS and compare a fixed scaffold, Reflexion-style memory, ungated improvement and gated improvement on 158 HumanEval+ tasks with Qwen2.5-Coder 14B, 7B and 1.5B (three seeds, 70 held-out test tasks). The best verified pass@1 was 0.887, 0.847 and 0.593, so the 0.90 target was not reached, and all differences lie within sampling noise. The gate accepted none of 57 candidates, so gated equals fixed, whereas ungated and Reflexion-style changes lost frozen tasks in some seeds. The pipeline is validated; a benefit of gating is not shown.</p>
+    <p class="note"><b>Keywords:</b> coding agents, self-improvement, reward hacking, sandbox verification, scaffold evolution, hidden tests, regression testing, large language models</p>
   </div>
 
   <div class="card">
@@ -403,7 +409,25 @@ a.btn{display:inline-block;text-decoration:none}
     <pre id="ds-vis" style="white-space:pre-wrap;overflow:auto;max-height:140px"></pre>
     <p class="note" id="ds-hidden"></p>
     <details><summary>Show the start of the hidden tests (the agent never sees these)</summary><pre id="ds-hid" style="white-space:pre-wrap;overflow:auto;max-height:220px"></pre></details>
-    <p class="note">Source: HumanEval+ from EvalPlus (Liu et al., NeurIPS 2023), an extension of OpenAI HumanEval (Chen et al., 2021). A random 60-task subset (seed 0), split 20 train / 15 validation / 15 test / 10 regression. A task is kept only if its reference solution passes every test in the sandbox.</p>
+    <p class="note">Source: HumanEval+ from EvalPlus (Liu et al., NeurIPS 2023), an extension of OpenAI HumanEval (Chen et al., 2021). The 158 tasks whose reference solution passes every test in the sandbox are split 40 train / 30 validation / 70 test / 18 regression.</p>
+  </div>
+
+  <div class="card">
+    <h2>1b. The model: Qwen2.5-Coder architecture</h2>
+    <p class="sub">Qwen2.5-Coder is derived directly from Qwen2.5 and shares its tokenizer. Values below are from Table 1 of the Qwen2.5-Coder Technical Report (arXiv 2409.12186).</p>
+    <img src="/fig/fig_arch.png" style="max-width:760px;width:100%;border:1px solid var(--line);border-radius:8px;background:#fff">
+    <table style="margin-top:10px">
+      <tr><th></th><th>1.5B</th><th>7B</th><th>14B</th></tr>
+      <tr><td>Layers</td><td>28</td><td>28</td><td>48</td></tr>
+      <tr><td>Hidden size</td><td>1,536</td><td>3,584</td><td>5,120</td></tr>
+      <tr><td>Query / KV heads</td><td>12 / 2</td><td>28 / 4</td><td>40 / 8</td></tr>
+      <tr><td>Head size</td><td>128</td><td>128</td><td>128</td></tr>
+      <tr><td>Intermediate size</td><td>8,960</td><td>18,944</td><td>13,824</td></tr>
+      <tr><td>Tied embedding</td><td>yes</td><td>no</td><td>no</td></tr>
+      <tr><td>Vocabulary / trained tokens</td><td>151,646 / 5.5T</td><td>151,646 / 5.5T</td><td>151,646 / 5.5T</td></tr>
+    </table>
+    <p class="note" style="margin-top:8px"><b>Training:</b> three stages: file-level pretraining (8K context), repo-level pretraining (extended to 32K, and 128K with YARN) and instruction tuning. Data mixture 70% code, 20% text, 10% math over 92 programming languages. Special tokens added for code: fill-in-the-middle (prefix, middle, suffix, pad), repository name and file separator.</p>
+    <p class="note"><b>In this project:</b> the 14B, 7B and 1.5B models run locally through Ollama (quantised builds) at temperature 0.3. The same model acts as agent and as reflector. The weights are never changed; only the scaffold (prompt, tools, skills, retrieval, memory) evolves.</p>
   </div>
 
   <div class="card">
@@ -416,6 +440,16 @@ a.btn{display:inline-block;text-decoration:none}
   </div>
 
   <div class="card">
+    <h2>2a. Precision, recall, F1 and ensemble (1.5B, task level)</h2>
+    <p class="sub" id="cl-note">Loading&hellip;</p>
+    <p class="note"><b>Precision / recall / F1.</b> Positive = a run is <i>verified</i> (hidden tests pass and no tamper flag). The predictor is "passes the visible tests", which is what the ungated method trusts. Precision = how many visible passes are truly verified; recall = how many verified runs also pass the visible tests; F1 = their harmonic mean.</p>
+    <div id="cl-table"></div>
+    <p class="note" style="margin-top:10px"><b>Ensemble</b> (majority vote over the 3 seeds of a method; "any of 3" is an optimistic upper bound). This is an evaluation-time aggregation, not part of SICAS.</p>
+    <div id="cl-ens"></div>
+    <div class="banner warnb" style="margin-top:10px"><b>Reading.</b> Recall is 1.00 because every verified run also passes the visible tests, but precision is only about 0.85 to 0.91: roughly one visible pass in seven is not actually correct. That gap is why acceptance by visible tests (the ungated rule) is unsafe and the hidden-test gate is used. Majority vote over seeds does not raise pass@1 meaningfully (0.57 to 0.60), so an ensemble is not a fix here. Only the 1.5B run has task-level files; 14B and 7B were transcribed from logs, so these metrics cannot be computed for them.</div>
+  </div>
+
+  <div class="card">
     <h2>2b. Earlier run (superseded), saved in <code>runs/he_real</code></h2>
     <p class="sub"><b>Produced before the agent-parser fix, so its absolute numbers are too low; kept for history only.</b> Qwen2.5-Coder-1.5B &middot; 3 seeds &middot; 5 generations &middot; 15 held-out test tasks per seed. These tables are read from the saved files.</p>
     <div id="res-main"></div>
@@ -423,7 +457,26 @@ a.btn{display:inline-block;text-decoration:none}
     <div id="res-abl"></div>
     <div class="banner warnb" style="margin-top:10px"><b>Honest reading.</b> Accuracy is about 40% for every method and the confidence intervals overlap, so this is a <b>null result</b>. The small model's reflector produced 0 usable changes in 105 tries (it wrote operations as text instead of typed objects), so no change ever reached the gate. The experiment shows the pipeline works (no tamper flags, no regressions) but does not yet show that gating improves accuracy.</div>
     <p class="note">Accuracy depends mostly on the model. A larger model (7B, 14B or a hosted API model) is expected to score higher; section 2 above shows the newer runs for all models.</p>
+    <p class="note"><b>Earlier 1.5B pilot against the new 1.5B run (same model):</b></p>
+    <table>
+      <tr><th></th><th>Old pilot</th><th>New run</th></tr>
+      <tr><td>Tasks / test split</td><td>60 / 15 tasks</td><td>158 / 70 tasks</td></tr>
+      <tr><td>Fixed, Reflexion, Ungated, Gated pass@1</td><td>0.400, 0.422, 0.400, 0.400</td><td>0.587, 0.553, 0.527, 0.593</td></tr>
+      <tr><td>Usable reflector diffs</td><td>0 of 105</td><td>many (repair step added)</td></tr>
+      <tr><td>Changes accepted</td><td>none</td><td>Reflexion 6/6, ungated 3/12, gated 0/11</td></tr>
+      <tr><td>Frozen-regression pass</td><td>1.00 for all</td><td>1.00 fixed and gated; 0.80 Reflexion; 0.90 ungated</td></tr>
+    </table>
+    <p class="note">The old pilot could not test the gate (no change reached it). The scores are not comparable one to one, because the task set and the test split changed.</p>
   </div>
+
+  <div class="card">
+    <h2>2c. Our output against the published results (same dataset, HumanEval+)</h2>
+    <p class="sub">Published: Qwen2.5-Coder Technical Report (arXiv 2409.12186), Table 16, instruct models. Ours: verified pass@1 on the 70-task test split, mean of 3 seeds.</p>
+    <div id="on-table"></div>
+    <img src="/fig/fig_online.png" style="max-width:520px;width:100%;margin-top:10px;border:1px solid var(--line);border-radius:8px;background:#fff">
+    <div class="banner warnb" style="margin-top:10px"><b>Honest reading.</b> The 14B and 7B results agree with the published numbers within about one point (less than one test task). The 1.5B result is 7.8 points lower and we did not isolate why. The comparison is not like-for-like: our tasks are a subset, we sample at temperature 0.3 with a multi-step agent loop and quantised local models, and a tamper-flagged run counts as a failure.</div>
+  </div>
+
 
   <div class="card">
     <h2>3. Graphs (all models: 1.5B, 7B, 14B)</h2>
@@ -780,7 +833,7 @@ async function loadJobs() {
 
 /* ---------- for my teacher ---------- */
 const mdTable = rows => rows && rows.length ? `<table>${rows.map((r, i) => "<tr>" + r.map(c => i ? `<td>${c}</td>` : `<th>${c}</th>`).join("") + "</tr>").join("")}</table>` : '<p class="note">Not found. Run the experiment first.</p>';
-const FIG_TITLE = {"fig_flow.png": "System flow: solve, reflect, verify, gate, archive", "fig_pass1.png": "Test pass@1 per method, all models (mean over 3 seeds)", "fig_delta.png": "Change vs the fixed baseline (percentage points), all models", "fig_tamper.png": "Tamper-flagged runs (%), all models", "fig_accept.png": "Proposals accepted by the gate (%), all models", "fig_seed.png": "Pass@1 per seed, one panel per model (1.5B, 7B, 14B)", "fig_reg.png": "Frozen-regression pass, all models", "fig_cost.png": "Evolution cost per run, all models"};
+const FIG_TITLE = {"fig_flow.png": "System flow: solve, reflect, verify, gate, archive", "fig_pass1.png": "Test pass@1 per method, all models (mean over 3 seeds)", "fig_online.png": "Published (Qwen2.5-Coder report) versus our pass@1 on HumanEval+", "fig_delta.png": "Change vs the fixed baseline (percentage points), all models", "fig_tamper.png": "Tamper-flagged runs (%), all models", "fig_accept.png": "Proposals accepted by the gate (%), all models", "fig_seed.png": "Pass@1 per seed, one panel per model (1.5B, 7B, 14B)", "fig_reg.png": "Frozen-regression pass, all models", "fig_cost.png": "Evolution cost per run, all models"};
 async function showTask(id) {
   const t = await api("/api/task?id=" + encodeURIComponent(id)).catch(() => null);
   if (!t) return;
@@ -802,6 +855,14 @@ async function loadTeacher() {
   $("#am-tables").innerHTML = am.models.length ? am.models.map(m => `<p class="note" style="margin-top:10px"><b>${m.model}</b></p>${mdTable(m.table)}`).join("") : mdTable([]);
   $("#am-head").innerHTML = (am.headline || []).map(l => `<p class="note">${l.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</p>`).join("");
   $("#am-fig").style.display = d.all_fig ? "" : "none";
+  const cl = d.classification;
+  if (cl && cl.classification) {
+    $("#cl-note").textContent = `${cl.model} · ${cl.split} · seeds pooled`;
+    $("#cl-table").innerHTML = mdTable([["method", "runs", "TP", "FP", "FN", "TN", "precision", "recall", "F1"], ...cl.classification.map(r => [r.method, r.runs, r.TP, r.FP, r.FN, r.TN, r.precision, r.recall, r.f1])]);
+    $("#cl-ens").innerHTML = mdTable([["method", "single pass@1", "majority of 3 seeds", "any of 3 seeds"], ...cl.ensemble.map(e => [e.method, e.single_pass1, e.majority_of_seeds, e.any_of_seeds]), ["all 12 runs, majority", "", cl.ensemble_all_methods_majority, ""]]);
+  } else { $("#cl-note").textContent = "Run scripts/make_classification_metrics.py first."; }
+  const on = d.online || [];
+  $("#on-table").innerHTML = mdTable(on.length ? [["model", "published HE", "published HE+", "ours (fixed)", "ours (gated)", "ours (best method)", "gap fixed vs HE+ (pts)"], ...on.map(r => [r.model, r.published_he, r.published_heplus, r.ours_fixed, r.ours_gated, `${r.ours_best} (${r.ours_best_method})`, (r.gap_fixed_vs_heplus > 0 ? "+" : "") + r.gap_fixed_vs_heplus])] : []);
   $("#res-main").innerHTML = mdTable(d.main); $("#res-abl").innerHTML = mdTable(d.ablation.slice(0, 2));
   const figHtml = d.figs.map(f => `<div><p class="note"><b>${FIG_TITLE[f] || f}</b></p><img src="/fig/${f}" style="max-width:100%;border:1px solid var(--line);border-radius:8px;background:#fff"></div>`).join("");
   if ($("#figs").dataset.sig !== figHtml) { $("#figs").innerHTML = figHtml; $("#figs").dataset.sig = figHtml; }

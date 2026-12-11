@@ -125,7 +125,10 @@ class OpenAICompatLLM(LLM):
         req = urllib.request.Request(
             f"{self.base_url}/chat/completions", json.dumps(body).encode(),
             {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-        tries = 8 if self.hosted else 4
+        # SICAS_STRICT=1: a dead local server aborts the job (nothing is saved) instead of silently
+        # recording empty replies as failed tasks
+        strict = self.hosted or os.environ.get("SICAS_STRICT") == "1"
+        tries = 8 if strict else 4
         for attempt in range(tries):  # servers stall, drop connections, or rate-limit (429)
             try:
                 with urllib.request.urlopen(req, timeout=int(os.environ.get("SICAS_TIMEOUT", "240"))) as f:
@@ -139,13 +142,13 @@ class OpenAICompatLLM(LLM):
                     # quota exhausted for hours (e.g. free-tier daily cap): waiting seconds won't help
                     raise RuntimeError("LLM quota exhausted: " + detail[:300]) from e
                 if attempt == tries - 1:
-                    if self.hosted:
+                    if strict:
                         raise RuntimeError(f"LLM HTTP {e.code} after {tries} tries") from e
                     return LLMResponse("", 0, 0)
                 time.sleep(min(60, 5 * 2 ** attempt) if self.hosted else 5 * (attempt + 1))
             except (OSError, ValueError):
                 if attempt == tries - 1:  # local: the run simply fails instead of crashing
-                    if self.hosted:
+                    if strict:
                         raise
                     return LLMResponse("", 0, 0)
                 time.sleep(5 * (attempt + 1))

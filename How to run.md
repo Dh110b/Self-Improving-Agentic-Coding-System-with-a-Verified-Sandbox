@@ -24,7 +24,7 @@ Docker/Ollama helpers target Windows.
 | Anthropic API key | optional, Claude runs (billed) | `$env:ANTHROPIC_API_KEY = "your-key"` |
 
 **Minimum to try the project: Python only.** Part A (offline mock demo) and Parts 0/U with the `mock` LLM need nothing else.
-Check your setup any time with `python -m sicas doctor`; verify the install with `python -m pytest tests -q` (47 tests; the Docker one is skipped if Docker is off).
+Check your setup any time with `python -m sicas doctor`; verify the install with `python -m pytest tests -q` (62 tests; the Docker one is skipped if Docker is off).
 
 You can do everything below either **in the web control panel (Part 0, easiest)** or **in the terminal (Parts A and B)**.
 To improve **your own coding tasks** by uploading a file, see **Part U** (upload page).
@@ -272,6 +272,13 @@ python -m sicas experiment --llm anthropic:claude-haiku-4-5-20251001 --tasks dat
 `--budget-usd` is per method per seed.
 
 ---
+
+## Part C - All models in one run on a Colab GPU
+
+Upload `SICAS Collab.ipynb` to Google Colab, pick a GPU runtime, set `PROFILE` (`smoke` first, ~20-30 min), then *Run all*. It runs
+Qwen2.5-Coder 14b, 7b, 7b-16k and 1.5b and prints one results table (`ALL_RESULTS.md`), a figure and a zip. Results are copied to
+Drive; if the session dies, *Run all* again and finished jobs are skipped. Full details and the sandbox caveat (Colab has no Docker)
+are in the README section "All models in one run". Rebuild the notebook after code changes with `python scripts/build_colab_notebook.py`.
 
 ## Troubleshooting
 

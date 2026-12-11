@@ -39,7 +39,8 @@ def _setup(a):
     tasks = load_toy() if a.tasks == "toy" else load_jsonl(a.tasks)
     sb = get_sandbox(a.sandbox, "runsc" if a.gvisor else None)
     if not sb.isolated:
-        print("WARNING: using the NON-isolated local sandbox (development only).", file=sys.stderr)
+        print("WARNING: using the NON-isolated local sandbox (development only): "
+              + getattr(sb, "describe", lambda: "")(), file=sys.stderr)
         if not a.llm.startswith("mock") and not a.allow_unsafe_local:
             sys.exit("Refusing to run LLM-generated code without isolation. Install Docker, or pass "
                      "--allow-unsafe-local if you accept the risk.")
@@ -61,6 +62,8 @@ def main(argv=None):
     _common(x)
     x.add_argument("--methods", default=",".join(METHODS))
     x.add_argument("--seeds", type=int, default=3)
+    x.add_argument("--jobs", type=int, default=1, help="run this many (method, seed) jobs at once")
+    x.add_argument("--no-resume", action="store_true", help="re-run jobs even if result.json exists")
     x.add_argument("--out", default="runs/exp")
     d = sub.add_parser("dashboard")
     d.add_argument("run_dir")
@@ -98,7 +101,8 @@ def main(argv=None):
     elif a.cmd == "experiment":
         tasks, llm, sb, gate = _setup(a)
         s = run_experiment(tasks, llm, sb, a.out, a.methods.split(","), range(a.seeds), a.generations,
-                           a.candidates, a.budget_tokens, a.budget_usd, a.components.split(","), gate)
+                           a.candidates, a.budget_tokens, a.budget_usd, a.components.split(","), gate,
+                           jobs=a.jobs, resume=not a.no_resume)
         print("\n" + (Path(a.out) / "summary.md").read_text())
     elif a.cmd == "convert":
         from .convert import collect_files, convert_sources

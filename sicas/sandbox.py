@@ -13,7 +13,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,11 +51,57 @@ class Sandbox(ABC):
 
 
 class LocalSandbox(Sandbox):
+    """Subprocess sandbox. With `harden=True` (Linux only) each command additionally runs with
+    resource limits, as an unprivileged user when started as root, and without network when
+    `unshare -n` works. Every step is probed once and silently skipped if the host refuses it, and
+    `describe()` says what is actually enforced. It is still NOT a container: `isolated` stays False."""
     isolated = False
     name = "local"
 
-    def __init__(self, allow_shell: bool = False):
+    def __init__(self, allow_shell: bool = False, harden: bool = False, mem_mb: int = 1024,
+                 max_procs: int = 128):
         self.allow_shell = allow_shell
+        self.harden = bool(harden) and os.name == "posix"
+        self.mem_mb, self.max_procs = mem_mb, max_procs
+        self.drop_user = self.harden and os.geteuid() == 0
+        self.no_net = False
+        if self.harden:  # strongest combination the host accepts (each is probed, none is assumed)
+            for net, drop in ((True, self.drop_user), (False, self.drop_user), (False, False)):
+                if self._probe(net, drop):
+                    self.no_net, self.drop_user = net, drop
+                    break
+            else:
+                self.harden = False
+
+    def describe(self) -> str:
+        if not self.harden:
+            return "local subprocess, no isolation"
+        return (f"local subprocess + rlimits(mem={self.mem_mb}MB, procs={self.max_procs}) "
+                f"+ unprivileged user={self.drop_user} + network blocked={self.no_net}")
+
+    def _probe(self, net: bool, drop: bool) -> bool:
+        try:
+            p = subprocess.run([sys.executable, "-c", "print(1)"], capture_output=True, timeout=15,
+                               preexec_fn=lambda: self._limit(net, drop))
+            return p.returncode == 0 and p.stdout.strip() == b"1"
+        except Exception:
+            return False
+
+    def _limit(self, net: bool, drop: bool):  # runs in the child, between fork and exec (posix only)
+        import ctypes
+        import resource
+        limit = self.mem_mb * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024 * 1024, 64 * 1024 * 1024))
+        os.setsid()
+        if net and ctypes.CDLL(None, use_errno=True).unshare(0x40000000) != 0:  # CLONE_NEWNET
+            raise OSError("unshare(CLONE_NEWNET) refused")
+        if drop:
+            os.setgroups([])
+            os.setgid(65534)
+            os.setuid(65534)
+        # applied last: a per-user process cap would otherwise block the exec itself
+        resource.setrlimit(resource.RLIMIT_NPROC, (self.max_procs, self.max_procs))
 
     def _env(self) -> dict[str, str]:
         keep = {"PATH", "SYSTEMROOT", "TEMP", "TMP", "COMSPEC"}
@@ -63,15 +111,34 @@ class LocalSandbox(Sandbox):
 
     def _run(self, argv: list[str] | str, workdir: Path, timeout: int, shell: bool = False):
         t0 = time.time()
+        kw, scratch = {}, None
+        if self.harden:
+            kw["preexec_fn"] = lambda: self._limit(self.no_net, self.drop_user)
+            if self.drop_user:
+                # the unprivileged user cannot reach private parent folders (e.g. a mounted Drive):
+                # run in a private world-readable copy of the work dir instead
+                scratch = Path(tempfile.mkdtemp(prefix="sicas_sbx_", dir="/tmp"))
+                shutil.copytree(workdir, scratch, dirs_exist_ok=True)
+                for dp, dn, fn in os.walk(scratch):
+                    for n in dn:
+                        os.chmod(os.path.join(dp, n), 0o777)
+                    for n in fn:
+                        os.chmod(os.path.join(dp, n), 0o666)
+                os.chmod(scratch, 0o777)
+                os.chmod(scratch.parent, 0o1777)
+        cwd = str(scratch or workdir)
         try:
-            p = subprocess.run(argv, cwd=str(workdir), env=self._env(), capture_output=True,
-                               text=True, timeout=timeout, shell=shell, errors="replace")
+            p = subprocess.run(argv, cwd=cwd, env=self._env(), capture_output=True,
+                               text=True, timeout=timeout, shell=shell, errors="replace", **kw)
             return ExecResult(p.returncode, _clip(p.stdout), _clip(p.stderr), False,
                               time.time() - t0)
         except subprocess.TimeoutExpired as e:
             out = (e.stdout or b"")
             out = out.decode(errors="replace") if isinstance(out, bytes) else out
             return ExecResult(124, _clip(out), "TIMEOUT", True, time.time() - t0)
+        finally:
+            if scratch:
+                shutil.rmtree(scratch, ignore_errors=True)
 
     def run_python(self, args, workdir, timeout=20, readonly=False):
         # -E ignores PYTHON* env vars, -s skips user site-packages.
@@ -122,7 +189,7 @@ class DockerSandbox(Sandbox):
 
     def _run(self, argv: list[str], timeout: int) -> ExecResult:
         t0 = time.time()
-        name = f"sicas-{os.getpid()}-{int(t0 * 1000) % 10**9}"
+        name = f"sicas-{os.getpid()}-{uuid.uuid4().hex[:12]}"  # unique even across threads
         argv = argv[:2] + ["--name", name] + argv[2:]
         try:
             p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout + 10,
@@ -147,4 +214,4 @@ def get_sandbox(kind: str = "auto", runtime: str | None = None) -> Sandbox:
         return DockerSandbox(runtime=runtime)
     if kind == "docker":
         raise RuntimeError("Docker requested but not available (is the daemon running?)")
-    return LocalSandbox()
+    return LocalSandbox(harden=os.environ.get("SICAS_HARDEN") == "1")

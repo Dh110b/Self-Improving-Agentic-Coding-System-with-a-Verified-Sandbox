@@ -46,7 +46,7 @@ The 60-task subset `data/he_subset.jsonl` is included in the repo; the large `da
 
 | item | state |
 |---|---|
-| Pipeline (agent, sandbox, tamper detector, gate, archive, dashboard, experiments) | implemented, 47 tests |
+| Pipeline (agent, sandbox, tamper detector, gate, archive, dashboard, experiments) | implemented, parallel jobs + resume, hardened local sandbox |
 | Docker sandbox | verified on Docker 29.x (no network, read-only mount tests pass) |
 | Mock-LLM demo | works offline; **simulation only, not evidence** |
 | Web control panel | `ui/` - every terminal step as a button, with prerequisite checks and time estimates |
@@ -54,8 +54,10 @@ The 60-task subset `data/he_subset.jsonl` is included in the repo; the large `da
 | Code-to-tasks converter | `python -m sicas convert` or the upload page's code tab - Python, C, C++, Java, C#, JS, TS, Go, Rust, Kotlin, Swift, PHP files -> tasks JSONL |
 | Real model | Ollama + `qwen2.5-coder:1.5b` (local, via Ollama), smoke-tested on toy and HumanEval+ tasks |
 | HumanEval+ subset (60 tasks, validated) | `data/he_subset.jsonl` (20 train / 15 val / 15 test / 10 regression) |
-| Real-model run | `runs/he_real` (4 methods x 3 seeds, 15 test tasks per seed): fixed, ungated and gated 0.400 verified pass@1, Reflexion 0.422; CIs overlap, so no method is separable. The reflector returned no usable diff in 105 of 105 attempts (operations written as text, not typed objects), so no candidate reached the gate and the scaffold never changed (a tolerant `repair_diff` step and a stricter reflector prompt were added afterwards; `runs/he_real` predates them and has not been re-run); the G1-off ablation (`runs/ablate_no_val`) scored 0.444 and was equally empty |
-| Final real-model results | in progress; paper tables stay marked pending until filled with real numbers |
+| Real-model run (OLD harness) | `runs/he_real` (4 methods x 3 seeds, 15 test tasks per seed; produced before the agent-parser fix below, so its absolute numbers are too low and must not be reported): fixed, ungated and gated 0.400 verified pass@1, Reflexion 0.422; CIs overlap, so no method is separable. The reflector returned no usable diff in 105 of 105 attempts (operations written as text, not typed objects), so no candidate reached the gate and the scaffold never changed (a tolerant `repair_diff` step and a stricter reflector prompt were added afterwards; `runs/he_real` predates them and has not been re-run); the G1-off ablation (`runs/ablate_no_val`) scored 0.444 and was equally empty |
+| Agent parser fix | a reply with the full solution in a ```python block plus `{"tool": "finish"}` used to lose the code (about 40% of HumanEval+ tasks with `qwen2.5-coder:7b`, which capped its score near 0.31). `sicas/agent.py` now writes the block first; regression tests in `tests/test_agent_codeblock.py` |
+| Colab all-in-one | `SICAS Collab.ipynb` runs all four Qwen models on a Colab GPU in one go (see below). Rebuild it with `python scripts/build_colab_notebook.py` |
+| Real-model results (GPU run, full 70-task test split, 3 seeds) | test pass@1 (fixed / reflexion / ungated / gated): **14b** 0.883 / 0.887 / 0.877 / 0.883; **7b** 0.847 / 0.847 / 0.827 / 0.840; **1.5b** 0.587 / 0.553 / 0.527 / 0.593. Transcribed from console lines (`runs/combined_3models/ALL_RESULTS_from_log.md`; raw files were lost, scores have 2 decimals). The 7b-16k variant was not run. Target 0.90 **not reached**; methods are within noise (1 task = 0.014); the gate accepted 0 of 22 (14b), 0 of 24 (7b) and 0 of 11 (1.5b) proposals, so gated equals fixed. The web panel's *For my teacher* tab shows all of these tables |
 
 ## Quick start
 
@@ -65,7 +67,7 @@ It has a *Test run* tab (mock LLM) and a *Main run* tab (real model) with prereq
 
 ```powershell
 python -m sicas doctor                                   # environment check
-python -m pytest tests -q                                # 47 tests (the Docker one is skipped if Docker is off)
+python -m pytest tests -q                                # 62 tests (the Docker one is skipped if Docker is off)
 python -m sicas evolve --method gated --out runs/demo    # offline mock demo -> runs/demo/dashboard.html
 python -m sicas experiment --seeds 3 --generations 8 --candidates 4 --out runs/exp   # mock, 4 methods x 3 seeds
 ```
@@ -128,6 +130,23 @@ python -m sicas experiment --llm ollama:qwen2.5-coder:1.5b --tasks data/he_subse
 
 The CLI refuses to run a real LLM's code without Docker unless `--allow-unsafe-local` is passed.
 
+## All models in one run (Colab notebook)
+
+`SICAS Collab.ipynb` (repo root) is self-contained: it embeds the code and the datasets, installs Ollama on the Colab GPU and runs
+`qwen2.5-coder` 14b, 7b, 7b-16k and 1.5b through `scripts/run_all_models.py`, then writes `ALL_RESULTS.md/.json/.png`.
+
+1. Upload the notebook to Colab, choose a GPU runtime, set `PROFILE` (`smoke` first, ~20-30 min; then `lean` or `full`), *Run all*.
+2. Results are copied to Google Drive every 5 minutes. If the session dies, *Run all* again: finished (model, method, seed) jobs are skipped.
+3. The same script works locally: `python scripts/run_all_models.py --tasks data/he_full.jsonl --out runs/all --pull`
+   (Docker sandbox on a PC; `--sandbox local --allow-unsafe-local` on a disposable VM). `--jobs "qwen2.5-coder:7b=4"` sets parallel jobs.
+
+Data: `data/he_full.jsonl` = 158 validated HumanEval+ tasks (train 40 / val 30 / test 70 / reg 18; three tasks with multi-MB tests are
+skipped by `scripts/make_subset.py --max-hidden-bytes`). Estimated times are in the notebook; they are model-based until the `smoke`
+profile has measured the real speed. Colab has no Docker, so the notebook uses the hardened local sandbox (`SICAS_HARDEN=1`:
+resource limits, unprivileged user, network blocked if the VM allows); it prints what is actually enforced and is **not** the
+Docker sandbox. `qwen2.5-coder:14b` is the highest model; the report states whether its test pass@1 reaches 0.90 as measured, and
+nothing is tuned on the test split.
+
 ## Ablations (RQ2/RQ3)
 
 | flag | ablation |
@@ -156,7 +175,7 @@ The CLI refuses to run a real LLM's code without Docker unless `--allow-unsafe-l
 | `sicas/convert.py` | code files (12 languages) -> tasks JSONL; tests from doctests, asserts, or in-code examples; behind `python -m sicas convert` |
 | `sicas/web.py` | upload page + background job runner behind `python -m sicas serve` (stdlib only) |
 | `ui/server.py`, `ui/index.html`, `start_ui.bat` | local web control panel (stdlib HTTP server + single-page UI) |
-| `tests/` | 47 tests: sandbox, scaffold/archive, tamper detector, evaluator/gate, converter, diff repair |
+| `tests/` | 62 tests: sandbox, scaffold/archive, tamper detector, evaluator/gate, converter, diff repair |
 | `Dockerfile.sandbox` | optional hardened image definition; by default the sandbox uses the stock `python:3.11-slim` image |
 | `docs/DESIGN.md` | design, threat model, experiment table, limitations |
 

@@ -1,6 +1,7 @@
 """Agent core: a tool-using loop. Tools execute in the sandbox (or are pure host-side reads)."""
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +38,39 @@ def parse_action(text: str) -> dict:
     if code:
         return {"tool": "write_file", "args": {"path": "solution.py", "content": code.group(1)}}
     return act or {}
+
+
+def normalize_action(act: dict) -> dict:
+    """Small models often put `path`/`content` next to `tool` instead of inside `args`."""
+    if isinstance(act, dict) and isinstance(act.get("tool"), str) and not act.get("args"):
+        extra = {k: v for k, v in act.items() if k not in ("tool", "args")}
+        if extra:
+            return {"tool": act["tool"], "args": extra}
+    return act
+
+
+def code_block(text: str, entry_point: str) -> str | None:
+    """The reply's ```python block, if it is a complete, parseable definition of `entry_point`."""
+    for m in _FENCE_RE.finditer(text):
+        src = m.group(1)
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == entry_point
+               for n in ast.walk(tree)):
+            return src if src.endswith(chr(10)) else src + chr(10)
+    return None
+
+
+def _valid_solution(src: object, entry_point: str) -> bool:
+    if not isinstance(src, str):
+        return False
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return False
+    return any(isinstance(n, ast.FunctionDef) and n.name == entry_point for n in ast.walk(tree))
 
 
 def visible_test_file(task: Task, nonce: str | None = None) -> str:
@@ -116,15 +150,32 @@ class Agent:
             self.meter.check()
             resp = self.llm.chat(system, messages, seed=seed)
             self.meter.add(resp)
-            action = parse_action(resp.text)
+            action = normalize_action(parse_action(resp.text))
             tool, args = action.get("tool"), action.get("args") or {}
+            # The prompt asks for the full solution in a ```python block. Models often add a
+            # `finish` (or a malformed write_file) in the same reply; the block must not be lost.
+            code = code_block(resp.text, task.entry_point)
+            wrote_from_block = False
+            if code:
+                own_write = (tool == "write_file" and str(args.get("path", "")) == "solution.py"
+                             and _valid_solution(args.get("content"), task.entry_point))
+                if not own_write:
+                    if tool == "write_file" and str(args.get("path", "")) == "solution.py":
+                        tool, args = None, {}  # malformed duplicate of the block: ignore it
+                    self._exec(ws, "write_file", {"path": "solution.py", "content": code}, trace)
+                    trace.steps.append({"tool": "write_file", "args": {"path": "solution.py"},
+                                        "obs": "wrote solution.py from the code block"})
+                    wrote_from_block = True
             messages.append({"role": "assistant", "content": resp.text})
             if tool == "finish":
                 trace.steps.append({"tool": "finish", "args": {}})
                 trace.finished = True
                 break
             if not isinstance(tool, str) or not isinstance(args, dict):
-                obs = 'ERROR: reply with one JSON object {"tool": ..., "args": {...}}'
+                obs = ("solution.py was saved from your code block. Now reply with ONE JSON object "
+                       '{"tool": ..., "args": {...}} (for example {"tool": "finish"}).'
+                       if wrote_from_block else
+                       'ERROR: reply with one JSON object {"tool": ..., "args": {...}}')
                 trace.steps.append({"tool": None, "args": {}, "obs": obs})
             else:
                 obs = self._exec(ws, tool, args, trace)

@@ -32,12 +32,19 @@ def main():
     ap.add_argument("--test", type=int, default=15)
     ap.add_argument("--reg", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--max-hidden-bytes", type=int, default=400_000,
+                    help="skip tasks whose hidden tests are larger (a few HumanEval+ tasks have "
+                         "multi-MB inputs that cannot run inside the sandbox timeout)")
     ap.add_argument("--sandbox", default="auto")
     a = ap.parse_args()
 
     from evalplus.data import get_human_eval_plus
     canon = {k.replace("/", "_"): v for k, v in get_human_eval_plus().items()}
     tasks = load_jsonl(a.inp)
+    big = [t.id for t in tasks if len(t.hidden_tests) > a.max_hidden_bytes]
+    if big:
+        print(f"skipping {len(big)} task(s) with hidden tests > {a.max_hidden_bytes} bytes: {big}")
+        tasks = [t for t in tasks if t.id not in big]
     random.Random(a.seed).shuffle(tasks)
     ev = Evaluator(None, get_sandbox(a.sandbox), CostMeter(), Path(tempfile.mkdtemp()))
     need = a.train + a.val + a.test + a.reg

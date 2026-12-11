@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass
 
 from .llm import LLM, CostMeter
-from .scaffold import (COMPONENTS, TOOLS, DiffError, Scaffold, apply_diff, diff_components,
+from .scaffold import (COMPONENTS, OP_COMPONENT, TOOLS, DiffError, Scaffold, apply_diff, diff_components,
                        parse_json_object, repair_diff)
 
 log =logging.getLogger(__name__)
@@ -26,6 +26,41 @@ Example of a valid reply:
 {"rationale": "Solutions often miss empty-input cases.",
  "ops": [{"op": "add_rule", "text": "Handle empty and single-element inputs explicitly."}]}
 Tools available: """ + ", ".join(TOOLS) + "."
+
+
+EXAMPLES = {
+    "prompt": '{"op": "add_rule", "text": "Handle empty and single-element inputs explicitly."}',
+    "memory": '{"op": "add_memory", "text": "Empty and single-element inputs often break solutions; check them."}',
+    "tools": '{"op": "enable_tool", "name": "search"}',
+    "skills": '{"op": "add_skill", "name": "edge_cases", "description": "Check edge cases", '
+              '"content": "List empty, single-element and boundary inputs, then test each."}',
+    "retrieval": '{"op": "set_retrieval", "k": 3}',
+}
+
+
+OP_SIGS = {"add_rule": "add_rule{text}", "remove_rule": "remove_rule{index}",
+           "set_system_prompt": "set_system_prompt{text}", "enable_tool": "enable_tool{name}",
+           "disable_tool": "disable_tool{name}", "add_skill": "add_skill{name,description,content}",
+           "remove_skill": "remove_skill{name}", "set_retrieval": "set_retrieval{k}",
+           "add_memory": "add_memory{text}"}
+
+
+def system_prompt(allowed) -> str:
+    """The default prompt when every component may change. Otherwise the ops list and the example
+    are REPLACED by ones that use only the allowed components (small models copy the example, so
+    an example op from a forbidden component gets every proposal rejected)."""
+    allowed = tuple(c for c in COMPONENTS if c in allowed)
+    if allowed == COMPONENTS or not allowed:
+        return SYSTEM
+    ops = [o for o, c in OP_COMPONENT.items() if c in allowed]
+    nl = chr(10)
+    head = SYSTEM[:SYSTEM.index("Ops: ")]
+    return (head + "Ops (ONLY these are allowed in this run, any other op is rejected): "
+            + ", ".join(OP_SIGS[o] for o in ops) + "." + nl
+            + 'Each op is a JSON OBJECT with an "op" field, never a string.' + nl
+            + "Example of a valid reply:" + nl
+            + '{"rationale": "Solutions often miss empty-input cases.", "ops": [' + EXAMPLES[allowed[0]] + "]}"
+            + nl + "Tools available: " + ", ".join(TOOLS) + ".")
 
 
 @dataclass
@@ -54,7 +89,7 @@ class Reflector:
             self.meter.check()
             user = (f"CANDIDATE_INDEX: {i}\nALLOWED_COMPONENTS: {','.join(self.allowed)}\n"
                     f"CURRENT SCAFFOLD:\n{sc.summary()}\n\n{failure_block(failures, tasks_by_id)}")
-            resp = self.llm.chat(SYSTEM, [{"role": "user", "content": user}], seed=seed * 100 + i)
+            resp = self.llm.chat(system_prompt(self.allowed), [{"role": "user", "content": user}], seed=seed * 100 + i)
             self.meter.add(resp)
             diff = parse_json_object(resp.text)
             if not diff:
