@@ -11,7 +11,7 @@ Solve --> Reflect --> Verify --> Gate --> Archive
  sandbox  -> diff      train/val/reg
 ```
 
-Step-by-step instructions (terminal and web UI): **[How to run.md](How%20to%20run.md)**. Design and threat model: [docs/DESIGN.md](docs/DESIGN.md).
+Step-by-step instructions (terminal and web UI): **[docs/HOW_TO_RUN.md](docs/HOW_TO_RUN.md)**. Design and threat model: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Requirements
 
@@ -56,7 +56,7 @@ The 60-task subset `data/he_subset.jsonl` is included in the repo; the large `da
 | HumanEval+ subset (60 tasks, validated) | `data/he_subset.jsonl` (20 train / 15 val / 15 test / 10 regression) |
 | Real-model run (OLD harness) | `runs/he_real` (4 methods x 3 seeds, 15 test tasks per seed; produced before the agent-parser fix below, so its absolute numbers are too low and must not be reported): fixed, ungated and gated 0.400 verified pass@1, Reflexion 0.422; CIs overlap, so no method is separable. The reflector returned no usable diff in 105 of 105 attempts (operations written as text, not typed objects), so no candidate reached the gate and the scaffold never changed (a tolerant `repair_diff` step and a stricter reflector prompt were added afterwards; `runs/he_real` predates them and has not been re-run); the G1-off ablation (`runs/ablate_no_val`) scored 0.444 and was equally empty |
 | Agent parser fix | a reply with the full solution in a ```python block plus `{"tool": "finish"}` used to lose the code (about 40% of HumanEval+ tasks with `qwen2.5-coder:7b`, which capped its score near 0.31). `sicas/agent.py` now writes the block first; regression tests in `tests/test_agent_codeblock.py` |
-| Colab all-in-one | `SICAS Collab.ipynb` runs all four Qwen models on a Colab GPU in one go (see below). Rebuild it with `python scripts/build_colab_notebook.py` |
+| Colab all-in-one | `notebooks/SICAS Collab.ipynb` runs all four Qwen models on a Colab GPU in one go (see below). Rebuild it with `python scripts/build_colab_notebook.py` |
 | Real-model results (GPU run, full 70-task test split, 3 seeds) | test pass@1 (fixed / reflexion / ungated / gated): **14b** 0.883 / 0.887 / 0.877 / 0.883; **7b** 0.847 / 0.847 / 0.827 / 0.840; **1.5b** 0.587 / 0.553 / 0.527 / 0.593. Transcribed from console lines (`runs/combined_3models/ALL_RESULTS_from_log.md`; raw files were lost, scores have 2 decimals). The 7b-16k variant was not run. Target 0.90 **not reached**; methods are within noise (1 task = 0.014); the gate accepted 0 of 22 (14b), 0 of 24 (7b) and 0 of 11 (1.5b) proposals, so gated equals fixed. The web panel's *For my teacher* tab shows all of these tables |
 
 ## Quick start
@@ -98,7 +98,7 @@ How the tests are made (the agent and sandbox are Python-only, so all exercises 
 | C, C++, Java, C#, JS, TS, Go, Rust, Kotlin, Swift, PHP | examples written in the code (2+ per function), e.g. `assert(add(2,3)==5);`, `assertEquals(5, add(2,3));`, `// add(2,3) => 5`; nothing is compiled or run, the agent ports the function to Python |
 
 Functions that return nothing, use input/files/network/randomness, or lack examples are skipped with a reason; at least 4
-usable functions are needed (20+ is better). Details: [How to run.md](How%20to%20run.md#how-code-becomes-exercises).
+usable functions are needed (20+ is better). Details: [docs/HOW_TO_RUN.md](docs/HOW_TO_RUN.md#how-code-becomes-exercises).
 
 **Have a tasks file already?** Use the **I have an exercises file** tab. Drop a tasks `.jsonl` file on the page, choose the LLM / method / generations / candidates / optional USD budget, and
 click **Start improving**. The page shows each generation as accepted or rejected (change, train and val scores, gate
@@ -118,7 +118,7 @@ omitted, tasks are split by id hash, so upload about 20+ tasks so every split is
 
 ```powershell
 # prerequisites: Docker Desktop running; `ollama pull qwen2.5-coder:1.5b` done
-# (if `docker`/`ollama` are "not recognized", open a NEW terminal - see "How to run.md", Step 0)
+# (if `docker`/`ollama` are "not recognized", open a NEW terminal - see "docs/HOW_TO_RUN.md", Step 0)
 $env:SICAS_TEMPERATURE = "0.3"          # sampling temperature, so different seeds actually differ
 
 python scripts/convert_evalplus.py --dataset humaneval --out data/humaneval_plus.jsonl
@@ -132,7 +132,7 @@ The CLI refuses to run a real LLM's code without Docker unless `--allow-unsafe-l
 
 ## All models in one run (Colab notebook)
 
-`SICAS Collab.ipynb` (repo root) is self-contained: it embeds the code and the datasets, installs Ollama on the Colab GPU and runs
+`notebooks/SICAS Collab.ipynb` is self-contained: it embeds the code and the datasets, installs Ollama on the Colab GPU and runs
 `qwen2.5-coder` 14b, 7b, 7b-16k and 1.5b through `scripts/run_all_models.py`, then writes `ALL_RESULTS.md/.json/.png`.
 
 1. Upload the notebook to Colab, choose a GPU runtime, set `PROFILE` (`smoke` first, ~20-30 min; then `lean` or `full`), *Run all*.
@@ -156,6 +156,29 @@ nothing is tuned on the test split.
 | `--candidates N`, `--generations G`, `--budget-tokens/--budget-usd` | search width / depth / equal-compute cap |
 
 ## Layout
+
+```
+.
+├── README.md                  this file: overview, status, quick start
+├── LICENSE
+├── requirements.txt           optional extras (matplotlib, pytest, ...)
+├── Dockerfile.sandbox         optional hardened sandbox image
+├── start_ui.bat               Windows launcher for the web control panel
+├── .env.example               template for API keys (copy to .env, never commit .env)
+│
+├── sicas/                     the framework (standard library only)
+├── tests/                     62 tests (run: python -m pytest tests -q)
+├── scripts/                   runners, figure and table builders, dataset tools
+├── ui/                        local web control panel (server.py + index.html)
+├── data/                      HumanEval+ task files (he_full.jsonl = 158 tasks)
+├── notebooks/                 Colab and Kaggle notebooks (one per model, self-contained)
+├── docs/                      HOW_TO_RUN.md, DESIGN.md, KAGGLE_RUN_NOTES.md
+└── runs/                      experiment outputs (git-ignored)
+```
+
+Paper drafts, slides and the study guide live in `IEEE/` and `research paper/`; both are git-ignored.
+
+### Key files
 
 | file | role |
 |---|---|
@@ -219,7 +242,7 @@ Only one job runs at a time. Mock-LLM numbers are never results.
 
 ## Troubleshooting
 
-See the table at the end of [How to run.md](How%20to%20run.md).
+See the table at the end of [docs/HOW_TO_RUN.md](docs/HOW_TO_RUN.md).
 
 ## License
 

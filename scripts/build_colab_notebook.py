@@ -1,6 +1,6 @@
 """Build `SICAS Collab.ipynb`: ONE self-contained notebook that runs every planned model on a Colab GPU.
 
-    python scripts/build_colab_notebook.py            # writes "SICAS Collab.ipynb" in the repo root
+    python scripts/build_colab_notebook.py            # writes "notebooks/SICAS Collab.ipynb"
 
 The notebook embeds the code (sicas/, scripts/, a few tests) and the datasets as a base64 zip, so
 the notebook is the only file to upload. Rebuild it after changing any code.
@@ -388,7 +388,9 @@ def main():
             c["source"] = [f"BUNDLE_B64 = '''{bundle}'''"]
         if "@@PROFILES@@" in src:
             c["source"] = src.replace("@@PROFILES@@", repr({k: tuple(v) for k, v in PROFILES.items()})).splitlines(True)
-    out = ROOT / (sys.argv[1] if len(sys.argv) > 1 else (SINGLE[mode][3] if mode in SINGLE else "SICAS Collab.ipynb"))
+    name = sys.argv[1] if len(sys.argv) > 1 else (SINGLE[mode][3] if mode in SINGLE else "SICAS Collab.ipynb")
+    (ROOT / "notebooks").mkdir(exist_ok=True)
+    out = ROOT / "notebooks" / name
     out.write_text(json.dumps(nb, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB); bundle {len(bundle) / 1e6:.1f} MB base64")
     print(time_table())

@@ -3,7 +3,7 @@
 Plain-language record of what was done on Kaggle, what happened, and what to do next.
 
 ## 1. Setup (what you did)
-1. Built `SICAS Kaggle.ipynb` with `python scripts/build_colab_notebook.py "SICAS Kaggle.ipynb" kaggle`.
+1. Built `notebooks/SICAS Kaggle.ipynb` with `python scripts/build_colab_notebook.py "SICAS Kaggle.ipynb" kaggle   # writes into notebooks/`.
 2. Uploaded it to Kaggle as the notebook `<your-kaggle-username>/sicas-kaggle`.
 3. Session options: Accelerator = GPU T4 x2, Internet = On, Persistence = Files only.
 4. Started it with Save Version > Save & Run All (a committed run; only committed runs keep output).
