@@ -224,10 +224,16 @@ print(subprocess.run("nvidia-smi --query-gpu=name,memory.total --format=csv,nohe
                      capture_output=True, text=True).stdout.strip() or "NO GPU: Runtime > Change runtime type > T4 GPU")
 DRIVE_OUT = None
 if USE_DRIVE:
-    from google.colab import drive
-    drive.mount("/content/drive")
-    DRIVE_OUT = f"/content/drive/MyDrive/SICAS_results/{PROFILE}"
-    os.makedirs(DRIVE_OUT, exist_ok=True)
+    try:
+        from google.colab import drive
+        drive.mount("/content/drive")
+        DRIVE_OUT = f"/content/drive/MyDrive/SICAS_results/{PROFILE}"
+        os.makedirs(DRIVE_OUT, exist_ok=True)
+    except Exception as e:   # popup blocked / wrong account: carry on without Drive (results are still zipped in cell 8)
+        DRIVE_OUT = None
+        print("WARNING: Google Drive not mounted (" + str(e)[:120] + ").\n"
+              "Continuing WITHOUT Drive: if the session dies, results since the start are lost. "
+              "To fix: allow popups, use one signed-in Google account, then Runtime > Restart session and Run all.")
 OUT = f"/content/sicas_out/{PROFILE}"
 os.makedirs(OUT, exist_ok=True)
 if DRIVE_OUT and os.listdir(DRIVE_OUT):   # restore finished jobs from an earlier session
@@ -388,7 +394,31 @@ def main():
             c["source"] = [f"BUNDLE_B64 = '''{bundle}'''"]
         if "@@PROFILES@@" in src:
             c["source"] = src.replace("@@PROFILES@@", repr({k: tuple(v) for k, v in PROFILES.items()})).splitlines(True)
-    name = sys.argv[1] if len(sys.argv) > 1 else (SINGLE[mode][3] if mode in SINGLE else "SICAS Collab.ipynb")
+    if mode == "colab15":                 # Colab notebook for the 1.5B model only (Drive saving, resumable)
+        _, total, _ = estimate("one15")
+        for c in nb["cells"]:
+            src = "".join(c["source"])
+            if src.startswith("# SICAS Collab"):
+                c["source"] = (
+                    "# SICAS on Google Colab: Qwen2.5-Coder 1.5B only\n\n"
+                    "**One file, one run.** Code and datasets are inside this notebook. It installs Ollama on the Colab GPU and runs the "
+                    "**1.5B** model through the full experiment (158 tasks; fixed / reflexion / ungated / gated; 3 seeds, 4 generations, "
+                    f"2 candidates). Model-based estimate on a T4: about {total:.1f} h (not a measurement; cell 7 prints the measured speed).\n\n"
+                    "**How to use**\n"
+                    "1. *Runtime > Change runtime type > T4 GPU*. 2. Optional first test: set `PROFILE` to `smoke` (about 20 min, also pulls the 7B model); "
+                    "then switch back to `one15`. 3. *Runtime > Run all*, allow the Google Drive prompt, keep the tab open. "
+                    "4. If the session dies, open the notebook again and **Run all**: finished jobs are restored from Drive and skipped.\n\n"
+                    "Model-written code runs in a hardened local sandbox (Colab has no Docker); say so in the paper.\n").splitlines(True)
+                break
+        for c in nb["cells"]:
+            src = "".join(c["source"])
+            if src.startswith("#@title 1. Settings"):
+                c["source"] = src.replace('PROFILE = "full"      #@param ["full"]',
+                                          'PROFILE = "one15"     #@param ["one15", "smoke"]').splitlines(True)
+                assert "one15" in "".join(c["source"])
+            if "@@PROFILES@@" in src or "PROFILES = {" in src:
+                pass
+    name = sys.argv[1] if len(sys.argv) > 1 else (SINGLE[mode][3] if mode in SINGLE else "SICAS Colab 1.5B.ipynb" if mode == "colab15" else "SICAS Collab.ipynb")
     (ROOT / "notebooks").mkdir(exist_ok=True)
     out = ROOT / "notebooks" / name
     out.write_text(json.dumps(nb, indent=1, ensure_ascii=False), encoding="utf-8")

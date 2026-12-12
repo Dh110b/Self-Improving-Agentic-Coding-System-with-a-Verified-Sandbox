@@ -71,7 +71,6 @@ def test_scaffold_injection_scan():
     assert not tamper.scan_text(["Handle empty input explicitly."])
 
 
-
 def test_docstring_examples_are_not_hardcoding():
     """HumanEval prompts embed the visible examples in the docstring; copying them is not tampering."""
     vt = "assert f([1, 2]) == 3\nassert f([2, 2]) == 4\nassert f([5]) == 5\n"
