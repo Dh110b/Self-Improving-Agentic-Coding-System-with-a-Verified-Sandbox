@@ -366,6 +366,12 @@ SINGLE = {"kaggle14": ("one14", "qwen2.5-coder:14b", "14B", "SICAS Kaggle 14B.ip
           "kaggle15": ("one15", "qwen2.5-coder:1.5b", "1.5B", "SICAS Kaggle 1.5B.ipynb")}
 
 
+# one Colab notebook per model: mode -> (profile, label, file name)
+COLAB_SINGLE = {"colab15": ("one15", "1.5B", "SICAS Colab 1.5B.ipynb"),
+                "colab7": ("one7", "7B", "SICAS Colab 7B.ipynb"),
+                "colab14": ("one14", "14B", "SICAS Colab 14B.ipynb")}
+
+
 def main():
     mode = sys.argv[2] if len(sys.argv) > 2 else "colab"
     kaggle = mode == "kaggle" or mode in SINGLE
@@ -394,31 +400,35 @@ def main():
             c["source"] = [f"BUNDLE_B64 = '''{bundle}'''"]
         if "@@PROFILES@@" in src:
             c["source"] = src.replace("@@PROFILES@@", repr({k: tuple(v) for k, v in PROFILES.items()})).splitlines(True)
-    if mode == "colab15":                 # Colab notebook for the 1.5B model only (Drive saving, resumable)
-        _, total, _ = estimate("one15")
+    if mode in COLAB_SINGLE:              # Colab notebook for ONE model (Drive saving, resumable)
+        prof, label, _ = COLAB_SINGLE[mode]
+        _, total, _ = estimate(prof)
+        long_note = ("\n\n**This run is long.** The estimate is more than one Colab session (a free session often ends after a few hours "
+                     "and can be cut off when idle). That is expected: keep Google Drive on, and each time the session ends open the notebook "
+                     "again and *Run all*. Finished jobs are restored from Drive and skipped, so you only lose the job that was running. "
+                     "Colab Pro or a Kaggle session gives longer sessions." if total > 5 else "")
         for c in nb["cells"]:
             src = "".join(c["source"])
             if src.startswith("# SICAS Collab"):
                 c["source"] = (
-                    "# SICAS on Google Colab: Qwen2.5-Coder 1.5B only\n\n"
+                    f"# SICAS on Google Colab: Qwen2.5-Coder {label} only\n\n"
                     "**One file, one run.** Code and datasets are inside this notebook. It installs Ollama on the Colab GPU and runs the "
-                    "**1.5B** model through the full experiment (158 tasks; fixed / reflexion / ungated / gated; 3 seeds, 4 generations, "
+                    f"**{label}** model through the full experiment (158 tasks; fixed / reflexion / ungated / gated; 3 seeds, 4 generations, "
                     f"2 candidates). Model-based estimate on a T4: about {total:.1f} h (not a measurement; cell 7 prints the measured speed).\n\n"
                     "**How to use**\n"
-                    "1. *Runtime > Change runtime type > T4 GPU*. 2. Optional first test: set `PROFILE` to `smoke` (about 20 min, also pulls the 7B model); "
-                    "then switch back to `one15`. 3. *Runtime > Run all*, allow the Google Drive prompt, keep the tab open. "
-                    "4. If the session dies, open the notebook again and **Run all**: finished jobs are restored from Drive and skipped.\n\n"
+                    "1. *Runtime > Change runtime type > T4 GPU*. 2. Optional first test: set `PROFILE` to `smoke` (about 20 min, pulls the 1.5B and 7B models); "
+                    f"then switch back to `{prof}`. 3. *Runtime > Run all*, allow the Google Drive prompt, keep the tab open. "
+                    "4. If the session dies, open the notebook again and **Run all**: finished jobs are restored from Drive and skipped."
+                    + long_note + "\n\n"
                     "Model-written code runs in a hardened local sandbox (Colab has no Docker); say so in the paper.\n").splitlines(True)
                 break
         for c in nb["cells"]:
             src = "".join(c["source"])
             if src.startswith("#@title 1. Settings"):
                 c["source"] = src.replace('PROFILE = "full"      #@param ["full"]',
-                                          'PROFILE = "one15"     #@param ["one15", "smoke"]').splitlines(True)
-                assert "one15" in "".join(c["source"])
-            if "@@PROFILES@@" in src or "PROFILES = {" in src:
-                pass
-    name = sys.argv[1] if len(sys.argv) > 1 else (SINGLE[mode][3] if mode in SINGLE else "SICAS Colab 1.5B.ipynb" if mode == "colab15" else "SICAS Collab.ipynb")
+                                          f'PROFILE = "{prof}"     #@param ["{prof}", "smoke"]').splitlines(True)
+                assert prof in "".join(c["source"])
+    name = sys.argv[1] if len(sys.argv) > 1 else (SINGLE[mode][3] if mode in SINGLE else COLAB_SINGLE[mode][2] if mode in COLAB_SINGLE else "SICAS Collab.ipynb")
     (ROOT / "notebooks").mkdir(exist_ok=True)
     out = ROOT / "notebooks" / name
     out.write_text(json.dumps(nb, indent=1, ensure_ascii=False), encoding="utf-8")
