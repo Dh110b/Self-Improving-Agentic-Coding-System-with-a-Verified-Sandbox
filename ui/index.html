@@ -237,7 +237,7 @@ a.btn{display:inline-block;text-decoration:none}
 
   <div class="card">
     <div class="step"><span class="num">2</span><h2>Run the automated tests</h2></div>
-    <p class="sub"><code>python -m pytest tests -q</code> — 36 tests including the sandbox isolation proofs (no network inside the sandbox, read-only mount).</p>
+    <p class="sub"><code>python -m pytest tests -q</code> — 62 tests including the sandbox isolation proofs (no network inside the sandbox, read-only mount).</p>
     <div class="row">
       <label class="chk"><input type="checkbox" id="pytest-fast"> Fast subset only (skips end-to-end tests)</label>
     </div>
@@ -375,8 +375,7 @@ a.btn{display:inline-block;text-decoration:none}
 <section class="tab" id="t-results">
   <div class="card">
     <h2>My results</h2>
-    <p class="sub">Everything under <code>runs/</code>. Dashboards open in a new tab.</p>
-    <div class="row" style="margin-bottom:8px"><button class="btn" id="reload-runs">Reload</button><span class="note" id="live-note" style="margin-left:10px">Updates by itself every 5 seconds.</span></div>
+    <div class="row" style="margin-bottom:8px"><button class="btn" id="reload-runs">Reload</button><span class="note" id="live-note" style="margin-left:10px"></span></div>
     <div id="runs"></div>
   </div>
   <div class="card" id="viewer" style="display:none">
@@ -436,7 +435,7 @@ a.btn{display:inline-block;text-decoration:none}
     <div id="am-tables"></div>
     <div id="am-head"></div>
     <img id="am-fig" style="display:none;max-width:100%;margin-top:10px;border:1px solid var(--line);border-radius:8px;background:#fff" src="/fig-all-models.png">
-    <div class="banner warnb" style="margin-top:10px"><b>Honest reading.</b> Accuracy is set mostly by model size (1.5b about 0.59, 7b about 0.85, 14b about 0.88). Within each model the four methods differ by a few tasks only (1 task = 0.014), which is within noise, so these results do not show that self-improvement beats the fixed baseline. The gate rejected every proposal on every model, so gated equals fixed in practice, with no regressions. The 0.90 target was not reached; nothing was tuned on the test split.</div>
+    <div class="banner warnb" style="margin-top:10px"><b>Honest reading.</b> Accuracy is set mostly by model size (1.5b about 0.59, 7b about 0.85, 14b about 0.88). Within each model the four methods differ by a few tasks only (1 task = 0.014), which is within noise, so these results do not show that self-improvement beats the fixed baseline. The gate rejected almost every proposal (0 of 57 in the main runs, 1 of 12 in the Colab repeat), so gated stays close to fixed, with no regressions. The 0.90 target was not reached; nothing was tuned on the test split.</div>
   </div>
 
   <div class="card">
@@ -450,23 +449,10 @@ a.btn{display:inline-block;text-decoration:none}
   </div>
 
   <div class="card">
-    <h2>2b. Earlier run (superseded), saved in <code>runs/he_real</code></h2>
-    <p class="sub"><b>Produced before the agent-parser fix, so its absolute numbers are too low; kept for history only.</b> Qwen2.5-Coder-1.5B &middot; 3 seeds &middot; 5 generations &middot; 15 held-out test tasks per seed. These tables are read from the saved files.</p>
-    <div id="res-main"></div>
-    <p class="note" style="margin-top:10px"><b>Ablation (validation-gain check G1 switched off):</b></p>
-    <div id="res-abl"></div>
-    <div class="banner warnb" style="margin-top:10px"><b>Honest reading.</b> Accuracy is about 40% for every method and the confidence intervals overlap, so this is a <b>null result</b>. The small model's reflector produced 0 usable changes in 105 tries (it wrote operations as text instead of typed objects), so no change ever reached the gate. The experiment shows the pipeline works (no tamper flags, no regressions) but does not yet show that gating improves accuracy.</div>
-    <p class="note">Accuracy depends mostly on the model. A larger model (7B, 14B or a hosted API model) is expected to score higher; section 2 above shows the newer runs for all models.</p>
-    <p class="note"><b>Earlier 1.5B pilot against the new 1.5B run (same model):</b></p>
-    <table>
-      <tr><th></th><th>Old pilot</th><th>New run</th></tr>
-      <tr><td>Tasks / test split</td><td>60 / 15 tasks</td><td>158 / 70 tasks</td></tr>
-      <tr><td>Fixed, Reflexion, Ungated, Gated pass@1</td><td>0.400, 0.422, 0.400, 0.400</td><td>0.587, 0.553, 0.527, 0.593</td></tr>
-      <tr><td>Usable reflector diffs</td><td>0 of 105</td><td>many (repair step added)</td></tr>
-      <tr><td>Changes accepted</td><td>none</td><td>Reflexion 6/6, ungated 3/12, gated 0/11</td></tr>
-      <tr><td>Frozen-regression pass</td><td>1.00 for all</td><td>1.00 fixed and gated; 0.80 Reflexion; 0.90 ungated</td></tr>
-    </table>
-    <p class="note">The old pilot could not test the gate (no change reached it). The scores are not comparable one to one, because the task set and the test split changed.</p>
+    <h2>2b. Repeat of the 1.5B run on a second machine (Colab T4)</h2>
+    <p class="sub" id="rp-note">Loading&hellip;</p>
+    <div id="rp-table"></div>
+    <div class="banner warnb" style="margin-top:10px"><b>Reading.</b> The repeat agrees with the first run: no method clearly beats the fixed baseline (one-way ANOVA on the pooled six runs, p = 0.07; no pair is significant). The gate accepted 1 of 12 proposals in the repeat, and that one change (a rule that was only a task name) did not help: validation rose but test accuracy fell from 0.600 to 0.557. Only the 1.5B model has raw files; 7B and 14B were transcribed from console logs.</div>
   </div>
 
   <div class="card">
@@ -802,7 +788,7 @@ async function loadRuns() {
   if (sig === lastRuns) return;
   lastRuns = sig;
   if (!runs.length) { box.innerHTML = '<p class="note">No runs yet.</p>'; return; }
-  box.innerHTML = `<table><tr><th>Run</th><th>Summary</th><th>Actions</th></tr>${runs.map(r => {
+  const rowHtml = r => {
     const f = r.final, bits = [];
     if (f) bits.push(`${r.method}: test ${pct(f.test.verified)} · val ${pct(f.val.verified)} · regression ${pct(f.reg.verified)}` + (r.proposed != null ? ` · accepted ${r.accepted}/${r.proposed}` : ""));
     if (r.running) bits.unshift('<b class="warn">&#9679; running now</b> (the score appears when it finishes)');
@@ -813,8 +799,11 @@ async function loadRuns() {
     r.dashboards.forEach(d => acts.push(`<a href="/files/${d}" target="_blank">${d.split("/").slice(-3, -1).join("/")}</a>`));
     if (r.has_summary) acts.push(`<a href="#" data-view="${r.path}/summary.md">summary</a>`);
     if (r.has_result) { acts.push(`<a href="#" data-view="${r.path}/result.json">result.json</a>`); acts.push(`<a href="#" data-rebuild="${r.path}">rebuild dashboard</a>`); acts.push(`<a href="#" data-rollback="${r.path}">roll back…</a>`); }
-    return `<tr><td><b>${r.name}</b><br><span class="note">${new Date(r.mtime * 1000).toLocaleString()}</span></td><td>${bits.join("<br>") || "—"}</td><td>${acts.join(" · ")}</td></tr>`;
-  }).join("")}</table>`;
+    if (r.has_report) acts.push(`<a href="#" data-view="${r.path}/ALL_RESULTS.md">all results</a>`);
+    return `<tr><td><b>${r.label || r.name}</b><br><span class="note">${r.label ? "runs/" + r.name : new Date(r.mtime * 1000).toLocaleString()}</span></td><td>${bits.join("<br>") || "—"}</td><td>${acts.join(" · ")}</td></tr>`;
+  };
+  const head = "<tr><th>Run</th><th>Summary</th><th>Actions</th></tr>";
+  box.innerHTML = `<table>${head}${runs.map(rowHtml).join("")}</table>`;
   $$("[data-view]").forEach(a => a.onclick = async e => { e.preventDefault(); const t = await (await fetch("/files/" + a.dataset.view, {headers: {"X-Token": TOKEN}})).text();
     viewing = a.dataset.view; $("#viewer").style.display = ""; $("#viewer-title").textContent = a.dataset.view; $("#viewer-body").textContent = t; $("#viewer").scrollIntoView(); });
   $$("[data-rebuild]").forEach(a => a.onclick = e => { e.preventDefault(); launch("dashboard", {run_dir: a.dataset.rebuild, title: "Rebuild dashboard"}); });
@@ -855,6 +844,9 @@ async function loadTeacher() {
   $("#am-tables").innerHTML = am.models.length ? am.models.map(m => `<p class="note" style="margin-top:10px"><b>${m.model}</b></p>${mdTable(m.table)}`).join("") : mdTable([]);
   $("#am-head").innerHTML = (am.headline || []).map(l => `<p class="note">${l.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</p>`).join("");
   $("#am-fig").style.display = d.all_fig ? "" : "none";
+  const rp = d.repeat;
+  if (rp && rp.table) { $("#rp-note").textContent = "qwen2.5-coder:1.5b, same seeds 0-2, 70-task test split, mean of 3 seeds per run"; $("#rp-table").innerHTML = mdTable(rp.table); }
+  else { $("#rp-note").textContent = "Colab repeat files not found in runs/colab_1.5b."; }
   const cl = d.classification;
   if (cl && cl.classification) {
     $("#cl-note").textContent = `${cl.model} · ${cl.split} · seeds pooled`;
@@ -863,7 +855,6 @@ async function loadTeacher() {
   } else { $("#cl-note").textContent = "Run scripts/make_classification_metrics.py first."; }
   const on = d.online || [];
   $("#on-table").innerHTML = mdTable(on.length ? [["model", "published HE", "published HE+", "ours (fixed)", "ours (gated)", "ours (best method)", "gap fixed vs HE+ (pts)"], ...on.map(r => [r.model, r.published_he, r.published_heplus, r.ours_fixed, r.ours_gated, `${r.ours_best} (${r.ours_best_method})`, (r.gap_fixed_vs_heplus > 0 ? "+" : "") + r.gap_fixed_vs_heplus])] : []);
-  $("#res-main").innerHTML = mdTable(d.main); $("#res-abl").innerHTML = mdTable(d.ablation.slice(0, 2));
   const figHtml = d.figs.map(f => `<div><p class="note"><b>${FIG_TITLE[f] || f}</b></p><img src="/fig/${f}" style="max-width:100%;border:1px solid var(--line);border-radius:8px;background:#fff"></div>`).join("");
   if ($("#figs").dataset.sig !== figHtml) { $("#figs").innerHTML = figHtml; $("#figs").dataset.sig = figHtml; }
   if (d.dashboard) { const a = $("#dash-link"); a.href = "/files/" + d.dashboard; a.style.display = ""; }

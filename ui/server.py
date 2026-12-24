@@ -318,14 +318,39 @@ def public(job: dict, since: int | None = None) -> dict:
 
 
 # ---------------------------------------------------------------------------- runs browser
+# the runs reported in the "For my teacher" tab, in display order: folder -> label
+REPORTED = {
+    "colab_1.5b": "1.5B",
+    "results_7b": "7B",
+    "results_14b": "14B",
+}
+
+
+def _report_table(d: Path) -> list[list[str]]:
+    """First model table of ALL_RESULTS.md (method, seeds, test pass@1, ...), first six columns."""
+    try:
+        text = (d / "ALL_RESULTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows = [[c.strip() for c in ln.strip().strip("|").split("|")][:6] for ln in text.splitlines() if ln.startswith("|")]
+    out = []
+    for r in rows:
+        if out and r[0] == "method":  # second model table: stop after the first
+            break
+        out.append(r)
+    return [r for i, r in enumerate(out) if i != 1]
+
+
 def list_runs() -> list[dict]:
     out = []
     if not RUNS.exists():
         return out
     for d in sorted(RUNS.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if not d.is_dir() or d.name.startswith("_"):
+        if not d.is_dir() or d.name not in REPORTED:  # the results tab shows only the reported runs
             continue
         item = {"name": d.name, "path": f"runs/{d.name}", "mtime": d.stat().st_mtime,
+                "reported": d.name in REPORTED, "label": REPORTED.get(d.name, ""),
+                "has_report": (d / "ALL_RESULTS.md").exists(),
                 "has_result": (d / "result.json").exists(), "has_summary": (d / "summary.md").exists(),
                 "has_dashboard": (d / "dashboard.html").exists(), "dashboards": []}
         if item["has_summary"]:
@@ -344,6 +369,8 @@ def list_runs() -> list[dict]:
             newest = max((f.stat().st_mtime for f in d.rglob("*") if f.is_file()), default=0)
         except OSError:
             newest = 0
+        if item["reported"]:
+            item["table"] = _report_table(d)
         item["running"] = bool(job_live or (not item["has_result"] and not item["has_summary"]
                                             and time.time() - newest < 900))
         item["mtime"] = max(item["mtime"], newest)
@@ -358,6 +385,7 @@ def list_runs() -> list[dict]:
             except Exception:
                 pass
         out.append(item)
+    out.sort(key=lambda x: (list(REPORTED).index(x['name']) if x['reported'] else len(REPORTED)))  # stable: reported first, in teacher order
     return out
 
 
@@ -427,6 +455,39 @@ def _classification() -> dict:
         return {}
 
 
+def _repeat() -> dict:
+    """1.5B run repeated on Colab (raw files) next to the first local run, plus the pooled six runs."""
+    import statistics as st
+    meths = ["fixed", "reflexion", "ungated", "gated"]
+
+    def load(root: Path) -> dict:
+        out = {}
+        for m in meths:
+            vals, acc, prop = [], 0, 0
+            for f in sorted((root / "qwen2.5-coder_1.5b" / m).glob("seed*/result.json")):
+                try:
+                    r = json.loads(f.read_text(encoding="utf-8"))
+                    vals.append(r["final"]["test"]["verified"])
+                    acc += r["evolution"].get("accepted", 0) or 0
+                    prop += r["evolution"].get("proposed", 0) or 0
+                except (OSError, ValueError, KeyError):
+                    pass
+            out[m] = (vals, acc, prop)
+        return out
+
+    a, b = load(RUNS / "all_local"), load(RUNS / "colab_1.5b")
+    if not all(b[m][0] for m in meths):
+        return {}
+    sd = lambda v: st.stdev(v) if len(v) > 1 else 0.0
+    rows = [["method", "first run (local)", "repeat (Colab T4)", "pooled, 6 runs", "gate accepted / proposed (repeat)"]]
+    for m in meths:
+        va, vb = a[m][0], b[m][0]
+        pooled = va + vb
+        rows.append([m, f"{st.mean(va):.3f}" if va else "n/a", f"{st.mean(vb):.3f} (seeds: {', '.join(f'{x:.3f}' for x in vb)})",
+                     f"{st.mean(pooled):.3f} ± {sd(pooled):.3f}", f"{b[m][1]} / {b[m][2]}"])
+    return {"table": rows}
+
+
 def teacher() -> dict:
     ts = _tasks()
     splits: dict[str, int] = {}
@@ -452,7 +513,7 @@ def teacher() -> dict:
     dash = RUNS / "he_real" / "gated" / "seed0" / "dashboard.html"
     return {"dataset": {"file": _TASKS_FILE, "n": len(ts), "splits": splits,
                         "ids": [{"id": t["id"], "split": t["split"]} for t in ts]},
-            "all_models": _all_models(), "all_fig": ALL_MODELS_PNG.exists(), "online": _online(), "classification": _classification(),
+            "all_models": _all_models(), "all_fig": ALL_MODELS_PNG.exists(), "online": _online(), "classification": _classification(), "repeat": _repeat(),
             "main": main, "ablation": abl, "figs": figs, "files": files,
             "dashboard": dash.relative_to(ROOT).as_posix() if dash.exists() else None}
 
